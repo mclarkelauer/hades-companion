@@ -34,7 +34,8 @@ On first launch, allow **All files access** so it can read the state file.
 
 ### 2. Mod (inside GameNative's Hades container)
 1. Put `ModImporter` in `Hades/Content` and `ModUtil` in `Hades/Content/Mods`.
-2. Copy `HadesLive` (from the release zip) into `Hades/Content/Mods`.
+2. Make a folder `Hades/Content/Mods/HadesLive` and unzip the release zip
+   (`HadesLive.lua`, `modfile.txt`) straight into it.
 3. Run `modimporter` once inside the container (and again after game updates).
 4. Edit `OutputPaths` in `HadesLive.lua` if your container's shared drive isn't
    `D:` — it must point somewhere Android can see (e.g. Download).
