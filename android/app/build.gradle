@@ -1,0 +1,61 @@
+plugins {
+    id "com.android.application"
+}
+
+// Version comes from the git tag in CI (v1.2.3 -> 1.2.3), else 0.0.0-dev.
+def tag = System.getenv("GITHUB_REF_NAME") ?: ""
+def verName = tag.startsWith("v") ? tag.substring(1) : "0.0.0-dev"
+def verCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
+
+android {
+    namespace "com.mclarkelauer.hadescompanion"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.mclarkelauer.hadescompanion"
+        minSdk 29
+        targetSdk 35
+        versionCode verCode
+        versionName verName
+    }
+
+    // A fixed key kept in the repo so every CI build has the same signature
+    // and Obtainium can install updates over the previous version.
+    signingConfigs {
+        release {
+            storeFile file("../release.keystore")
+            storePassword "hadescompanion"
+            keyAlias "hadescompanion"
+            keyPassword "hadescompanion"
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+        debug {
+            signingConfig signingConfigs.release
+        }
+    }
+
+    sourceSets {
+        main.assets.srcDirs += ["$buildDir/webassets"]
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+// Copy the web app (repo root) into the APK's assets/www.
+tasks.register("copyWebAssets", Copy) {
+    from(rootProject.file("..")) {
+        include "index.html", "style.css", "app.js", "data.js", "names.js", "live.js",
+                "manifest.webmanifest", "*.png", "*.svg", "icons/**"
+    }
+    into "$buildDir/webassets/www"
+}
+preBuild.dependsOn copyWebAssets

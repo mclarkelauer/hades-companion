@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hades — Boon Oracle</title>
+  <title>Hades Companion</title>
   <meta name="description" content="Pick the best Hades boons, track ready duos, and compute your damage. Works offline." />
   <meta name="theme-color" content="#150a0c" />
   <link rel="manifest" href="manifest.webmanifest" />
@@ -21,9 +21,10 @@
     <div class="brand">
       <span class="brand-mark" aria-hidden="true">🜏</span>
       <div class="brand-text">
-        <h1>Boon Oracle</h1>
-        <p class="brand-sub">Hades duo-boon picker</p>
+        <h1>Hades Companion</h1>
+        <p class="brand-sub">Live boon oracle</p>
       </div>
+      <button type="button" class="live-pill" id="livePill" hidden>● manual</button>
     </div>
   </header>
 
@@ -63,6 +64,12 @@
     </section>
 
     <!-- ===================== SELECTED BOONS ===================== -->
+    <!-- ===================== OFFERED NOW (live) ===================== -->
+    <section class="offer-section" id="offerSection" aria-label="Offered now" hidden>
+      <h2 class="offer-h">Offered now</h2>
+      <div class="offer-list" id="offerList"></div>
+    </section>
+
     <section class="sel-section" aria-label="Your boons">
       <div class="sel-head">
         <span class="sec-label">Your boons</span>
@@ -120,9 +127,23 @@
     <div class="pop-duos" id="popDuoList"></div>
   </div>
 
+  <section class="unmatched-section page" id="unmatchedSection" hidden>
+    <details>
+      <summary>Unmatched names (<span id="unmatchedCount">0</span>)</summary>
+      <p class="um-help">Game names the app doesn't know yet. Pair each one once; it's remembered on this device.</p>
+      <div id="unmatchedList"></div>
+      <div class="um-actions">
+        <button type="button" id="btnCopyLearned">Copy pairings</button>
+        <button type="button" id="btnStatePath" hidden>State file path…</button>
+      </div>
+    </details>
+  </section>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="data.js"></script>
+  <script src="names.js"></script>
   <script src="app.js"></script>
+  <script src="live.js"></script>
 </body>
 </html>

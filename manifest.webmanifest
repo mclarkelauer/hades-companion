@@ -1,6 +1,6 @@
 {
-  "name": "Hades — Boon Oracle",
-  "short_name": "Boon Oracle",
+  "name": "Hades Companion",
+  "short_name": "Hades Companion",
   "description": "Pick the best Hades boons, track ready duos, and compute your damage. Works offline.",
   "id": "hades-boon-oracle",
   "start_url": "./",

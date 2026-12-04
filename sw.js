@@ -4,8 +4,8 @@
  * works offline after the first visit. Bump VERSION to re-cache. */
 "use strict";
 
-const VERSION = "v2";
-const CACHE = "boon-oracle-" + VERSION;
+const VERSION = "hc1";
+const CACHE = "hades-companion-" + VERSION;
 
 // App shell + PWA icons.
 const SHELL = [
@@ -14,6 +14,8 @@ const SHELL = [
   "style.css",
   "app.js",
   "data.js",
+  "names.js",
+  "live.js",
   "manifest.webmanifest",
   "icon-192.png",
   "icon-512.png",
@@ -57,7 +59,7 @@ self.addEventListener("activate", (ev) => {
       const keys = await caches.keys();
       await Promise.all(
         keys
-          .filter((k) => k.startsWith("boon-oracle-") && k !== CACHE)
+          .filter((k) => k.startsWith("hades-companion-") && k !== CACHE)
           .map((k) => caches.delete(k))
       );
       return self.clients.claim();

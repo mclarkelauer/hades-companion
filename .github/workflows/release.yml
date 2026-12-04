@@ -1,0 +1,40 @@
+name: Release APK
+
+# Push a tag like v0.1.0 to build the APK and the HadesLive mod zip and attach
+# both to a GitHub release. Obtainium watches this repo's releases.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Build APK
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Package files
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/HadesCompanion-${GITHUB_REF_NAME}.apk"
+          (cd mod && zip -r "../dist/HadesLive-mod-${GITHUB_REF_NAME}.zip" HadesLive)
+
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: dist/*
+          generate_release_notes: true

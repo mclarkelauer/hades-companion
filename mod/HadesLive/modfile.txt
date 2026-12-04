@@ -1,0 +1,2 @@
+Load Priority 100
+Import "HadesLive.lua"
