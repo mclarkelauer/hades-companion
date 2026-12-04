@@ -1,7 +1,10 @@
 # Hades Companion
 
-A live version of [Hades — Boon Oracle](https://github.com/mikhasd/hades-boon-oracle)
-for a second screen (built for the AYN Thor's bottom screen with Cocoon).
+**A live boon companion for the AYN Thor's bottom screen, based on
+[Hades — Boon Oracle](https://github.com/mikhasd/hades-boon-oracle) by mikhasd.**
+It is a separate project, not the original Boon Oracle: it adds live game data,
+a tree of what each offered boon unlocks, and an Android app. Please report
+problems here, not upstream.
 
 A small Hades mod (**HadesLive**) writes your run to a file. The app reads it
 every second and:
@@ -20,12 +23,13 @@ like upstream (`README.upstream.md`).
 | repo root | the web app (Boon Oracle + `live.js`, `names.js`) |
 | `mod/HadesLive/` | Hades Lua mod (needs ModUtil + ModImporter) |
 | `android/` | Android WebView wrapper with a file bridge |
-| `.github/workflows/release.yml` | builds the APK + mod zip on every `v*` tag |
+| `.github/workflows/release.yml` | builds the APK + mod zip and publishes a release on every push to `main` |
 
 ## Install
 
 ### 1. App (Obtainium)
-Add this repo's URL in Obtainium. Each release has `HadesCompanion-vX.Y.Z.apk`.
+Add this repo's URL in Obtainium. Every push to `main` publishes a release
+(`v0.1.N`) with `HadesCompanion-v0.1.N.apk` and the mod zip.
 On first launch, allow **All files access** so it can read the state file.
 
 ### 2. Mod (inside GameNative's Hades container)

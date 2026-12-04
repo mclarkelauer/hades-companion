@@ -1,9 +1,10 @@
 name: Release APK
 
-# Push a tag like v0.1.0 to build the APK and the HadesLive mod zip and attach
-# both to a GitHub release. Obtainium watches this repo's releases.
+# Every push to main (or a v* tag) builds the APK and the HadesLive mod zip
+# and publishes them as a GitHub release. Obtainium watches these releases.
 on:
   push:
+    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -13,6 +14,9 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # Tag pushes keep their own name; pushes to main get v0.1.<run number>.
+      RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v0.1.{0}', github.run_number) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -25,16 +29,22 @@ jobs:
 
       - name: Build APK
         working-directory: android
-        run: ./gradlew assembleRelease --no-daemon
+        env:
+          GITHUB_REF_NAME: ${{ env.RELEASE_TAG }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
 
       - name: Package files
         run: |
           mkdir -p dist
-          cp android/app/build/outputs/apk/release/app-release.apk "dist/HadesCompanion-${GITHUB_REF_NAME}.apk"
-          (cd mod && zip -r "../dist/HadesLive-mod-${GITHUB_REF_NAME}.zip" HadesLive)
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/HadesCompanion-${RELEASE_TAG}.apk"
+          (cd mod && zip -r "../dist/HadesLive-mod-${RELEASE_TAG}.zip" HadesLive)
 
       - uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
         with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: Hades Companion ${{ env.RELEASE_TAG }}
+          target_commitish: ${{ github.sha }}
           files: dist/*
           generate_release_notes: true
