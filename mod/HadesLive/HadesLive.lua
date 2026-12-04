@@ -7,6 +7,10 @@
 
 ModUtil.Mod.Register("HadesLive")
 
+-- Stamped with the release tag by CI (see .github/workflows/release.yml).
+HadesLive.Version = "dev"
+HadesLive.Label = "Hades Live modded " .. HadesLive.Version
+
 HadesLive.Config = {
   Enabled = true,
   -- Where to write. Must be a drive mapped to Android shared storage
@@ -97,12 +101,13 @@ end
 function HadesLive.Snapshot(reason)
   local run = CurrentRun
   if not run or not run.Hero then
-    return { inRun = false, reason = reason, time = os.time() }
+    return { inRun = false, reason = reason, time = os.time(), mod = HadesLive.Version }
   end
   local hero = run.Hero
   local room = run.CurrentRoom or {}
   return {
     inRun = true,
+    mod = HadesLive.Version,
     reason = reason,
     time = os.time(),
     health = safe(function() return hero.Health end),
@@ -171,6 +176,19 @@ local function collectOffer(lootData)
   }
 end
 
+-- ---------- "mod loaded" notice ----------
+-- Shown once per game session, on the first room you enter, using ModUtil's
+-- on-screen print helpers (whichever one this ModUtil version has).
+local announced = false
+function HadesLive.Announce()
+  if announced then return end
+  announced = true
+  local h = ModUtil and ModUtil.Hades
+  if not h then return end
+  if h.PrintStack and pcall(h.PrintStack, HadesLive.Label, 6) then return end
+  if h.PrintDisplay then pcall(h.PrintDisplay, HadesLive.Label, 6) end
+end
+
 -- ---------- hooks ----------
 -- Boon / hammer / Chaos choice menu opens: publish what is on offer
 ModUtil.Path.Wrap("OpenUpgradeChoiceMenu", function(base, lootData, ...)
@@ -191,6 +209,7 @@ end, HadesLive)
 ModUtil.Path.Wrap("StartRoom", function(base, currentRun, currentRoom)
   local r = base(currentRun, currentRoom)
   HadesLive.Publish("StartRoom")
+  pcall(HadesLive.Announce)
   return r
 end, HadesLive)
 

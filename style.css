@@ -876,3 +876,9 @@ body.picker-open { overflow: hidden; }
   border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px;
 }
 .um-actions { display: flex; gap: 8px; margin-top: 8px; }
+
+/* Version line ("v0.1.9 · Hades Live modded v0.1.9") stays visible on small
+   screens; the title itself still only shows on large ones. */
+.brand-text { display: block; }
+.brand-text h1 { display: none; }
+@media (min-width: 900px) { .brand-text h1 { display: block; } }

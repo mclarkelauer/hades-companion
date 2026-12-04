@@ -42,6 +42,9 @@ jobs:
       - name: Package files
         run: |
           mkdir -p dist
+          # Stamp the mod with this release's version ("Hades Live modded vX").
+          sed -i "s/^HadesLive.Version = \"dev\"/HadesLive.Version = \"${RELEASE_TAG}\"/" mod/HadesLive/HadesLive.lua
+          grep -q "HadesLive.Version = \"${RELEASE_TAG}\"" mod/HadesLive/HadesLive.lua
           cp android/app/build/outputs/apk/release/app-release.apk "dist/HadesCompanion-${RELEASE_TAG}.apk"
           (cd mod && zip -r "../dist/HadesLive-mod-${RELEASE_TAG}.zip" HadesLive)
 

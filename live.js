@@ -61,8 +61,25 @@ const Live = (() => {
     apply(s);
   }
 
+  /* ------------------------------ version -------------------------------- */
+  // "v0.1.5" from the Android app; plus "Hades Live modded v0.1.5" once the
+  // mod has reported in (its version travels in every state file).
+  const appVersion = (() => {
+    try { return bridge && bridge.getAppVersion ? bridge.getAppVersion() : ""; } catch { return ""; }
+  })();
+  let modVersion = "";
+  function renderVersion() {
+    const line = $("#versionLine");
+    if (!line) return;
+    const parts = [];
+    if (appVersion) parts.push(appVersion.startsWith("v") ? appVersion : "v" + appVersion);
+    if (modVersion) parts.push("Hades Live modded " + modVersion);
+    line.textContent = parts.length ? parts.join(" · ") : "Live boon oracle";
+  }
+
   /* ------------------------------ applying ------------------------------- */
   function apply(s) {
+    if (s.mod && s.mod !== modVersion) { modVersion = s.mod; renderVersion(); }
     if (!s.inRun) {
       setStatus("not in a run", true);
       renderOffer(null);
@@ -243,13 +260,14 @@ const Live = (() => {
       [],
     ][demoStep];
     return {
-      inRun: true, weapon: "SwordWeapon", health: 80, maxHealth: 100, traits: base,
+      inRun: true, mod: "demo", weapon: "SwordWeapon", health: 80, maxHealth: 100, traits: base,
       offer: offers.length ? { source: "Demo", options: offers.map((n, i) => ({ name: n, rarity: ["Common", "Rare", "Epic"][i] })) } : null,
     };
   }
 
   /* -------------------------------- init --------------------------------- */
   function init() {
+    renderVersion();
     if (!bridge && !STATE_URL && !DEMO) { setStatus("manual", false); return; }
     $("#livePill").hidden = false;
     $("#livePill").addEventListener("click", () => {
