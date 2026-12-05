@@ -46,7 +46,7 @@ jobs:
           sed -i "s/^HadesLive.Version = \"dev\"/HadesLive.Version = \"${RELEASE_TAG}\"/" mod/HadesLive/HadesLive.lua
           grep -q "HadesLive.Version = \"${RELEASE_TAG}\"" mod/HadesLive/HadesLive.lua
           cp android/app/build/outputs/apk/release/app-release.apk "dist/HadesCompanion-${RELEASE_TAG}.apk"
-          (cd mod/HadesLive && zip -r "../../dist/HadesLive-mod-${RELEASE_TAG}.zip" .)
+          (cd mod && zip -r "../dist/HadesLive-mod-${RELEASE_TAG}.zip" HadesLive)
 
       - uses: softprops/action-gh-release@v2
         with:
