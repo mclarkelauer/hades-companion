@@ -33,11 +33,14 @@ Add this repo's URL in Obtainium. Every push to `main` publishes a release
 On first launch, allow **All files access** so it can read the state file.
 
 ### 2. Mod (inside GameNative's Hades container)
-1. Put `modimporter.exe` in `Hades/Content` and ModUtil in
-   `Hades/Content/Mods/ModUtil` — check that `Mods/ModUtil/modfile.txt` exists
-   (not `Mods/ModUtil/ModUtil/...`). ModImporter's output should list ModUtil.
-2. Unzip the release zip into `Hades/Content/Mods`. It contains a
-   `HadesLive` folder, so you end up with `Content/Mods/HadesLive/`.
+1. Put `modimporter.exe` in `Hades/Content`.
+2. Unzip **`HadesLive-with-ModUtil-2.10.1-vX.zip`** into `Hades/Content/Mods`.
+   You get `Mods/HadesLive/` and `Mods/ModUtil/`, each with a `modfile.txt`
+   directly inside. (Already have ModUtil 2.x for other mods? Use the
+   mod-only `HadesLive-mod-vX.zip` instead so you don't replace it.)
+   Bundled: [ModUtil](https://github.com/SGG-Modding/ModUtil) 2.10.1, the
+   Hades 1 build, MIT license (included). The Thunderstore ModUtil 3.x/4.x
+   packages are for Hades II and won't load here.
 3. Put `run-modimporter.bat` (from the release) next to `modimporter.exe` in
    `Hades/Content` and run it once (and again after game or mod updates).
    GameNative mounts the game at a drive root like `A:\`, so plain

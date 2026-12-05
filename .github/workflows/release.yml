@@ -49,6 +49,21 @@ jobs:
           (cd mod && zip -r "../dist/HadesLive-mod-${RELEASE_TAG}.zip" HadesLive)
           cp tools/run-modimporter.bat tools/clean-modimporter.bat dist/
 
+      # Bundle: HadesLive + ModUtil (Hades 1 build, pinned), both at the right
+      # depth for Content/Mods. ModUtil's files live in src/ upstream, which is
+      # one level too deep for ModImporter, so they're flattened here.
+      - name: Package bundle with ModUtil
+        env:
+          MODUTIL_TAG: "2.10.1"
+        run: |
+          git clone --depth 1 --branch "$MODUTIL_TAG" https://github.com/SGG-Modding/ModUtil /tmp/modutil
+          mkdir -p bundle/ModUtil
+          cp /tmp/modutil/src/* bundle/ModUtil/
+          cp /tmp/modutil/LICENSE bundle/ModUtil/LICENSE.txt
+          test -f bundle/ModUtil/modfile.txt
+          cp -r mod/HadesLive bundle/
+          (cd bundle && zip -r "../dist/HadesLive-with-ModUtil-${MODUTIL_TAG}-${RELEASE_TAG}.zip" HadesLive ModUtil)
+
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
