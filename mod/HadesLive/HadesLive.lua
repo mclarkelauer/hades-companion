@@ -42,6 +42,8 @@ HadesLive.Config = {
     "Z:/sdcard/Download/state.json",
     "Z:/storage/emulated/0/Download/state.json",
   },
+  -- The game's Lua library, for finding `io` on the 64-bit build.
+  LuaLibraries = { "lua52.dll", "lua52", "Lua52.dll" },
   -- Also print each update to the game log/stdout (debugging, or for
   -- StyxScribe to pick up when direct file writes are blocked).
   PrintToLog = false,
@@ -94,6 +96,36 @@ local function encode(v, depth)
     return "{" .. concat(parts, ",") .. "}"
   end
   return "null"
+end
+
+-- ---------- finding Lua's file library ----------
+-- The 32-bit game exposes `io`; the 64-bit game hides it. It may still be
+-- reachable: already loaded but unlisted, in Lua's registry, or loadable
+-- from the game's own lua52.dll (already in the process, so it's the same
+-- Lua the game runs). Tried in that order; the first that works is used.
+local IO, IORoute = nil, "none"
+local function usable(t) return type(t) == "table" and type(t.open) == "function" end
+local function findIO()
+  if usable(io) then return io, "io" end
+  if type(package) == "table" and type(package.loaded) == "table" and usable(package.loaded.io) then
+    return package.loaded.io, "package.loaded"
+  end
+  if type(debug) == "table" and type(debug.getregistry) == "function" then
+    local ok, reg = pcall(debug.getregistry)
+    if ok and type(reg) == "table" and type(reg._LOADED) == "table" and usable(reg._LOADED.io) then
+      return reg._LOADED.io, "registry"
+    end
+  end
+  if type(package) == "table" and type(package.loadlib) == "function" then
+    for _, dll in ipairs(HadesLive.Config.LuaLibraries) do
+      local ok, opener = pcall(package.loadlib, dll, "luaopen_io")
+      if ok and type(opener) == "function" then
+        local ok2, lib = pcall(opener, "io")
+        if ok2 and usable(lib) then return lib, "loadlib " .. dll end
+      end
+    end
+  end
+  return nil, "none"
 end
 
 -- ---------- state collection ----------
@@ -240,7 +272,7 @@ HadesLive.WriteStatus = "not tried yet"
 local function writeFile(json)
   local lastErr = nil
   for _, path in ipairs(HadesLive.Config.OutputPaths) do
-    local ok, f, err = pcall(io.open, path, "w")
+    local ok, f, err = pcall(IO.open, path, "w")
     if ok and f then
       local wok, werr = pcall(function() f:write(json) end)
       pcall(function() f:close() end)
@@ -286,7 +318,8 @@ local function publish(reason, onlyIfChanged)
   snap.seq = seq
   local json = encode(snap)
   local wrote = nil
-  if type(io) == "table" and type(io.open) == "function" then
+  if not IO then IO, IORoute = findIO() end
+  if IO then
     wrote = writeFile(json)
   else
     HadesLive.WriteStatus = "file writing unavailable (no Lua io)"
@@ -376,11 +409,12 @@ local announced = false
 -- Can Lua write a file at all? Tries the game's own working folder, which
 -- separates "no file access" from "the D: path is wrong".
 local function ioProbe()
-  if not (type(io) == "table" and type(io.open) == "function") then return "no Lua io" end
-  local ok, f = pcall(io.open, "HadesLive_probe.txt", "w")
+  if not IO then IO, IORoute = findIO() end
+  if not IO then return "no Lua io (tried io, package.loaded, registry, lua52.dll)" end
+  local ok, f = pcall(IO.open, "HadesLive_probe.txt", "w")
   if ok and f then
     pcall(function() f:write("ok"); f:close() end)
-    return "io works"
+    return "io works via " .. IORoute
   end
   return "io present but can't write"
 end

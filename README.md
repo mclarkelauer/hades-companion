@@ -76,6 +76,9 @@ The mod hooks these Hades functions: `StartRoom`, `AddTraitToHero`,
 ModUtil will complain in the log; the others keep working. Whether Lua `io` is
 available to write the file under GameNative is the first thing to check — if
 it isn't, the mod prints the state to the log instead (StyxScribe can bridge that).
+The 64-bit game hides Lua's `io`; the mod tries to reach it anyway (already
+loaded but unlisted, Lua's registry, or `luaopen_io` from the game's own
+lua52.dll). The in-game notice says which route worked ("io works via ...").
 
 ## Signing
 `android/release.keystore` is committed on purpose so every CI build has the

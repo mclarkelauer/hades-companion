@@ -102,7 +102,7 @@ check("game still runs when game state errors", L.eval("ok_start"))
 check("error surfaced in status", "failed" in str(L.eval("HadesLive.WriteStatus")) or "couldn't" in str(L.eval("HadesLive.WriteStatus")) or "no writable" in str(L.eval("HadesLive.WriteStatus")), L.eval("HadesLive.WriteStatus"))
 
 # 5. no io, no os
-L = game(); L.execute("io = nil; os = nil"); run_mod(L)
+L = game(); L.execute("io = nil; os = nil; package.loaded.io = nil; package.loadlib = nil"); run_mod(L)
 L.execute('CurrentRun = { CurrentRoom = { Name = "A" }, Hero = { Traits = {} } }; StartRoom(CurrentRun, CurrentRun.CurrentRoom)')
 check("no io -> status says so", str(list(L.eval("printed").values())[1]).startswith("file writing unavailable (no Lua io) | no Lua io"))
 
@@ -214,6 +214,25 @@ run_mod(L)
 L.execute('CurrentRun = { CurrentRoom = { Name = "A" }, Hero = { Traits = {} } }; StartRoom(CurrentRun, CurrentRun.CurrentRoom)')
 check("dead heartbeat reported", str(L.eval("HadesLive.HeartbeatStatus")).startswith("stopped:"), L.eval("HadesLive.HeartbeatStatus"))
 check("session id has no 'table:' prefix", "table" not in str(L.eval("HadesLive.Session")), L.eval("HadesLive.Session"))
+
+# 12. 64-bit build: `io` hidden but reachable another way
+def route_case(setup):
+    L = game(); L.execute(setup); run_mod(L)
+    L.execute('CurrentRun = { CurrentRoom = { Name = "A_Combat01" }, Hero = { Health = 7, MaxHealth = 9, Traits = {} } }; StartRoom(CurrentRun, CurrentRun.CurrentRoom)')
+    return L
+if os.path.exists(OUT): os.remove(OUT)
+L = route_case("realio = io; io = nil")
+check("io via package.loaded", os.path.exists(OUT) and read_state()["health"] == 7 and "via package.loaded" in str(list(L.eval("printed").values())[1]))
+os.remove(OUT)
+L = route_case("realio = io; io = nil; local reg = debug.getregistry(); package = nil")
+check("io via registry", os.path.exists(OUT) and "via registry" in str(list(L.eval("printed").values())[1]))
+os.remove(OUT)
+L = route_case(r"""realio = io; io = nil; package.loaded.io = nil
+  package.loadlib = function(dll, fn) if dll == "lua52.dll" and fn == "luaopen_io" then return function() return realio end end return nil, "not found" end""")
+check("io via loadlib lua52.dll", os.path.exists(OUT) and "via loadlib lua52.dll" in str(list(L.eval("printed").values())[1]))
+os.remove(OUT)
+L = route_case('io = nil; package.loaded.io = nil; package.loadlib = function() error("loader exploded") end')
+check("all routes fail safely", not os.path.exists(OUT) and "file writing unavailable" in str(L.eval("HadesLive.WriteStatus")))
 
 w = max(len(n) for n,_,_ in results)
 for n, ok, d in results: print(("PASS " if ok else "FAIL ") + n.ljust(w), "" if ok else d)
