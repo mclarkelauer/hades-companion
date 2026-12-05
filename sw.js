@@ -4,7 +4,7 @@
  * works offline after the first visit. Bump VERSION to re-cache. */
 "use strict";
 
-const VERSION = "hc1";
+const VERSION = "hc2";
 const CACHE = "hades-companion-" + VERSION;
 
 // App shell + PWA icons.
@@ -16,6 +16,8 @@ const SHELL = [
   "data.js",
   "names.js",
   "live.js",
+  "traits.js",
+  "companion.js",
   "manifest.webmanifest",
   "icon-192.png",
   "icon-512.png",

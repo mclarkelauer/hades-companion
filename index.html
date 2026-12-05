@@ -28,6 +28,9 @@
     </div>
   </header>
 
+  <!-- Run status (live): health, Death Defiance, money, where you are -->
+  <div class="status-strip" id="statusStrip" hidden></div>
+
   <div class="page">
     <!-- ===================== DAMAGE READOUT ===================== -->
     <section class="dmgpanel" id="dmgpanel" aria-label="Damage calculator">
@@ -70,12 +73,6 @@
       <div class="offer-list" id="offerList"></div>
     </section>
 
-    <!-- ===================== PACT / HEAT (live) ===================== -->
-    <section class="pact-section" id="pactSection" aria-label="Pact of Punishment" hidden>
-      <h2 class="offer-h">Pact of Punishment <span class="pact-heat" id="pactHeat"></span></h2>
-      <div class="pact-list" id="pactList"></div>
-    </section>
-
     <section class="sel-section" aria-label="Your boons">
       <div class="sel-head">
         <span class="sec-label">Your boons</span>
@@ -83,6 +80,27 @@
       </div>
       <div class="sel-strip" id="selectedStrip"></div>
     </section>
+
+    <!-- ===================== RUN HELPERS (live) ===================== -->
+    <section class="helper-section" id="pomSection" hidden>
+      <details open data-key="pom"><summary class="offer-h">What should I Pom?</summary>
+        <div class="helper-list" id="pomList"></div></details>
+    </section>
+    <section class="helper-section" id="godsSection" hidden>
+      <details open data-key="gods"><summary class="offer-h">Gods this run <span class="helper-count" id="godsCount"></span></summary>
+        <div class="helper-list" id="godsList"></div></details>
+    </section>
+    <section class="helper-section" id="hammerSection" hidden>
+      <details data-key="hammers"><summary class="offer-h">Hammers <span class="helper-count" id="hammerCount"></span></summary>
+        <div class="helper-list" id="hammerList"></div></details>
+    </section>
+
+    <!-- ===================== PACT / HEAT (live) ===================== -->
+    <section class="pact-section" id="pactSection" aria-label="Pact of Punishment" hidden>
+      <h2 class="offer-h">Pact of Punishment <span class="pact-heat" id="pactHeat"></span></h2>
+      <div class="pact-list" id="pactList"></div>
+    </section>
+
   </div>
 
   <!-- ===================== PICKER OVERLAY ===================== -->
@@ -164,7 +182,9 @@
 
   <script src="data.js"></script>
   <script src="names.js"></script>
+  <script src="traits.js"></script>
   <script src="app.js"></script>
+  <script src="companion.js"></script>
   <script src="live.js"></script>
 </body>
 </html>

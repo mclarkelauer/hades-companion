@@ -33,7 +33,8 @@ const Live = (() => {
 
   const DAEDALA_IDS = new Set(DAEDALA.map(d => d.id));
   function resolve(name) {
-    return learned[name] || NAME_MAP[name] || null;
+    const n = Companion.norm(name);     // Beowulf: ShieldLoadAmmo_X -> X
+    return learned[name] || learned[n] || NAME_MAP[n] || null;
   }
 
   /* ------------------------------ reading -------------------------------- */
@@ -117,6 +118,7 @@ const Live = (() => {
       shownSig = "";
       unmatched = new Map();
       renderUnmatched();
+      Companion.update(s, resolve, true);
       return;
     }
     setStatus("live", true);
@@ -154,7 +156,8 @@ const Live = (() => {
 
     const sig = JSON.stringify([state.weapon, [...sel].sort(), bonus,
       Object.entries(dae).map(([w, set]) => [w, [...set].sort()])]);
-    if (sig !== shownSig) {
+    const changed = sig !== shownSig;
+    if (changed) {
       shownSig = sig;
       state.selected = sel;
       state.bonus = bonus;
@@ -162,6 +165,7 @@ const Live = (() => {
       syncDaedalaLane();
       refresh();
     }
+    Companion.update(s, resolve, changed);
     renderOffer(s.offer);
     renderUnmatched();
   }
@@ -321,7 +325,13 @@ const Live = (() => {
         });
       }
 
-      if (!id) {
+      const tr = TRAITS[Companion.norm(o.name)];
+      if (!id && tr) {
+        card.querySelector(".offer-title b").textContent = tr.n;
+        if (tr.d) card.appendChild(el("p", "offer-desc", tr.d));
+        card.classList.add("tappable");
+        card.addEventListener("click", ev => { if (!ev.target.closest(".tree-row")) Companion.showTrait(Companion.norm(o.name)); });
+      } else if (!id) {
         card.appendChild(el("p", "offer-empty", "Not matched yet. Pair it under Unmatched below."));
       } else if (DUO_BY_ID[id]) {
         card.appendChild(el("p", "offer-complete", "◆ Duo boon"));
@@ -342,6 +352,7 @@ const Live = (() => {
           addRow("tree-open", duo, `<span>Opens <b>${duo.name}</b><small>then needs: ${need}</small></span>`);
         }
       }
+      for (const row of Companion.unlockRows(o.name)) card.appendChild(row);
       list.appendChild(card);
     });
   }
