@@ -50,6 +50,7 @@ const Live = (() => {
 
   // Every update, whether polled here or pushed by the Android app, lands here.
   let lastUpdateAt = 0;            // when the content last changed (ms)
+  let lastSession = null, lastSeq = -1;
   let lastReason = "";
   function ingest(raw) {
     if (!enabled) return;
@@ -63,6 +64,10 @@ const Live = (() => {
     let s;
     try { s = JSON.parse(raw); } catch { return; }      // half-written file; next read gets it
     if (s.error) { setStatus(s.error, false); return; }
+    // Two readers (Android push + page poll) can deliver out of order: never
+    // go back to an older write from the same game session.
+    if (s.session && s.session === lastSession && typeof s.seq === "number" && s.seq <= lastSeq) return;
+    if (s.session) { lastSession = s.session; lastSeq = typeof s.seq === "number" ? s.seq : -1; }
     lastRaw = raw;
     lastState = s;
     lastUpdateAt = Date.now();
@@ -123,11 +128,16 @@ const Live = (() => {
     }
     setStatus("live", true);
 
-    if (s.weapon && WEAPON_MAP[s.weapon] && state.weapon !== WEAPON_MAP[s.weapon]) {
-      state.weapon = WEAPON_MAP[s.weapon];
-      weaponsLocked = true;
-      updateWeapons();
-      fillDaedalaLane();
+    if (s.weapon && WEAPON_MAP[s.weapon]) {
+      const w = WEAPON_MAP[s.weapon];
+      const switched = state.weapon !== w;
+      state.weapon = w;
+      if (switched || !weaponsLocked) {
+        weaponsLocked = true;            // the game decides; lock even if it's the default (Sword)
+        updateWeapons();
+        if (switched) fillDaedalaLane();
+      }
+      document.body.classList.add("weapon-locked");
     }
 
     const sel = new Set();
@@ -154,8 +164,10 @@ const Live = (() => {
       }
     }
 
+    const allTraits = (s.traits || []).map(t => `${t.name}:${t.level || 1}:${t.rarity || ""}`).sort();
     const sig = JSON.stringify([state.weapon, [...sel].sort(), bonus,
-      Object.entries(dae).map(([w, set]) => [w, [...set].sort()])]);
+      Object.entries(dae).map(([w, set]) => [w, [...set].sort()]), allTraits]);
+    ownedSig = JSON.stringify(allTraits);
     const changed = sig !== shownSig;
     if (changed) {
       shownSig = sig;
@@ -284,12 +296,13 @@ const Live = (() => {
   }
 
   let shownOfferSig = "";
+  let ownedSig = "";                 // all owned traits; set in apply()
   function renderOffer(offer) {
     const box = $("#offerSection");
     const list = $("#offerList");
     const opts = (offer && offer.options) || [];
     // Same offer, same boons: leave the cards alone (keeps a popup anchored).
-    const sig = JSON.stringify([opts, [...state.selected].sort()]);
+    const sig = JSON.stringify([opts, [...state.selected].sort(), ownedSig]);
     if (sig === shownOfferSig) return;
     shownOfferSig = sig;
     list.innerHTML = "";
@@ -299,66 +312,117 @@ const Live = (() => {
     const sel = state.selected;
     opts.forEach((o, i) => {
       const id = resolve(o.name);
+      const tr = TRAITS[Companion.norm(o.name)];
       const card = el("div", "offer-card");
       const rarity = (o.rarity || "").toLowerCase();
       const rColor = RARITY_COLOR[rarity] || "var(--ink-dim)";
       const god = id && BOON_BY_ID[id] ? GOD_BY_ID[BOON_BY_ID[id].god] : null;
       if (god) card.style.setProperty("--c", god.color);
 
+      const title = id ? nameOf(id) : tr ? tr.n : o.name;
       let head = `<div class="offer-head">`;
       if (id && iconOf(id)) head += `<img src="${iconSrc(iconOf(id))}" alt="">`;
-      head += `<div class="offer-title"><b>${id ? nameOf(id) : o.name}</b>`;
+      head += `<div class="offer-title"><b>${title}</b>`;
       head += `<span class="offer-rarity" style="color:${rColor}">${o.rarity || ""}</span>`;
       if (o.replaces) head += `<span class="offer-note">replaces ${nameOf(resolve(o.replaces) || o.replaces)}</span>`;
       if (o.secondary) head += `<span class="offer-note">curse: ${o.secondary}</span>`;
       head += `</div></div>`;
       card.innerHTML = head;
 
-      if (id && descOf(id)) card.appendChild(el("p", "offer-desc", descOf(id)));
+      // What picking this does, strongest first: one verdict line per card.
+      const tree = id && BOON_BY_ID[id] ? duoTree(id, sel) : { completes: [], opens: [] };
+      const unlocks = Companion.unlocksFrom(o.name);
+      const legend = unlocks.filter(k => TRAITS[k].leg);
+      let verdict = null;
+      if (id && DUO_BY_ID[id]) verdict = ["v-duo", "◆ Duo boon"];
+      else if (tree.completes.length) verdict = ["v-duo", "◆ Completes " + tree.completes.map(d => d.name).join(" & ")];
+      else if (legend.length) verdict = ["v-legendary", "★ Unlocks " + legend.map(k => TRAITS[k].n).join(" & ")];
+      else if (unlocks.length) verdict = ["v-unlock", "◇ Unlocks " + unlocks.map(k => TRAITS[k].n).join(", ")];
+      else if (tree.opens.length) verdict = ["v-opens", `Opens ${tree.opens.length} Duo${tree.opens.length > 1 ? "s" : ""}`];
+      if (verdict) card.appendChild(el("p", "offer-verdict " + verdict[0], verdict[1]));
 
-      if (id) {
+      const desc = descOf(id) || (tr && tr.d) || "";
+      if (desc) card.appendChild(el("p", "offer-desc", desc));
+      if (!id && !tr) card.appendChild(el("p", "offer-empty", "Unknown boon: the app doesn't have details for it yet."));
+
+      // Tap the card for details, at the rarity on offer.
+      if (id && BOON_BY_ID[id]) {
         card.classList.add("tappable");
         card.style.anchorName = "--pop-offer-" + i;
         card.addEventListener("click", ev => {
-          if (ev.target.closest(".tree-row")) return;   // rows open their own Duo
-          showDetails(id, card);
+          if (ev.target.closest(".tree-row, .tree-toggle")) return;
+          if (!state.selected.has(id)) state.bonus[id] = { r: RARITY_INDEX[o.rarity] ?? 0, l: 1 };
+          openPop(id, card);
+          markPopRarity(o.rarity);
         });
+      } else if (id) {
+        card.classList.add("tappable");
+        card.addEventListener("click", ev => { if (!ev.target.closest(".tree-row, .tree-toggle")) showDetails(id, card); });
+      } else if (tr) {
+        card.classList.add("tappable");
+        card.addEventListener("click", ev => { if (!ev.target.closest(".tree-row, .tree-toggle")) Companion.showTrait(Companion.norm(o.name)); });
       }
 
-      const tr = TRAITS[Companion.norm(o.name)];
-      if (!id && tr) {
-        card.querySelector(".offer-title b").textContent = tr.n;
-        if (tr.d) card.appendChild(el("p", "offer-desc", tr.d));
-        card.classList.add("tappable");
-        card.addEventListener("click", ev => { if (!ev.target.closest(".tree-row")) Companion.showTrait(Companion.norm(o.name)); });
-      } else if (!id) {
-        card.appendChild(el("p", "offer-empty", "Not matched yet. Pair it under Unmatched below."));
-      } else if (DUO_BY_ID[id]) {
-        card.appendChild(el("p", "offer-complete", "◆ Duo boon"));
-      } else if (BOON_BY_ID[id]) {
-        const { completes, opens } = duoTree(id, sel);
-        if (!completes.length && !opens.length) {
-          card.appendChild(el("p", "offer-empty", "No new Duos from this pick."));
-        }
-        const addRow = (cls, duo, html) => {
-          const row = el("div", "tree-row tappable " + cls);
-          row.innerHTML = `<img src="${iconSrc(duo.icon)}" alt="">` + html;
-          row.addEventListener("click", () => showInfo(duo.id));
-          card.appendChild(row);
-        };
-        for (const d of completes) addRow("tree-complete", d, `<span>Completes <b>${d.name}</b><small>${d.effect}</small></span>`);
-        for (const { duo, needs } of opens) {
-          const need = needs.map(g => g.map(nameOf).join(" / ")).join("  +  ");
-          addRow("tree-open", duo, `<span>Opens <b>${duo.name}</b><small>then needs: ${need}</small></span>`);
-        }
-      }
+      // Detail rows: completed Duos and unlocks always shown; "opens" folded away.
+      const addRow = (parent, cls, duo, html) => {
+        const row = el("div", "tree-row tappable " + cls);
+        row.innerHTML = `<img src="${iconSrc(duo.icon)}" alt="">` + html;
+        row.addEventListener("click", () => showInfo(duo.id));
+        parent.appendChild(row);
+      };
+      for (const d of tree.completes) addRow(card, "tree-complete", d, `<span>Completes <b>${d.name}</b><small>${d.effect}</small></span>`);
       for (const row of Companion.unlockRows(o.name)) card.appendChild(row);
+      if (tree.opens.length) {
+        const fold = el("div", "tree-fold");
+        const toggle = el("button", "tree-toggle tappable", `Opens ${tree.opens.length} Duo${tree.opens.length > 1 ? "s" : ""} ▸`);
+        toggle.type = "button";
+        const rows = el("div", "tree-fold-rows");
+        rows.hidden = true;
+        for (const { duo, needs } of tree.opens) {
+          addRow(rows, "tree-open", duo, `<span>${duo.name}<small>then needs ${needs.map(needText).join(" + ")}</small></span>`);
+        }
+        toggle.addEventListener("click", ev => {
+          ev.stopPropagation();
+          rows.hidden = !rows.hidden;
+          toggle.textContent = toggle.textContent.replace(/[▸▾]$/, rows.hidden ? "▸" : "▾");
+        });
+        fold.append(toggle, rows);
+        card.appendChild(fold);
+      }
       list.appendChild(card);
     });
   }
 
+  // "any Athena boon" when a requirement is a whole god's list, else "A / B".
+  function needText(group) {
+    const gods = new Set(group.map(id => BOON_BY_ID[id] && BOON_BY_ID[id].god));
+    if (gods.size === 1 && group.length >= 4) {
+      const g = GOD_BY_ID[[...gods][0]];
+      if (g) return `any ${g.name} boon`;
+    }
+    return group.map(nameOf).join(" / ");
+  }
+
+  // In live mode the popup shows the rarity, not an editor. Legendary and Duo
+  // aren't in the calculator's rarity list, so they get a plain tag.
+  function markPopRarity(rarityName) {
+    const pop = $("#boonPop");
+    const special = /legendary|duo/i.test(rarityName || "");
+    pop.classList.toggle("pop-special-rarity", special);
+    let tag = $("#popRarityTag");
+    if (!tag) { tag = el("span", "pop-rarity-tag"); tag.id = "popRarityTag"; $("#popRarity").after(tag); }
+    tag.textContent = special ? rarityName : "";
+    tag.style.color = RARITY_COLOR[(rarityName || "").toLowerCase()] || "";
+  }
+
   /* ----------------------------- unmatched ------------------------------- */
+  let shownUnmatchedSig = null;
   function renderUnmatched() {
+    // Rebuild only when something about it changed, so an open pairing
+    // menu isn't destroyed by the next heartbeat.
+    const sig = JSON.stringify([[...unmatched.keys()].sort(), learned, ignored, state.weapon]);
+    if (sig === shownUnmatchedSig) return;
+    shownUnmatchedSig = sig;
     const box = $("#unmatchedSection");
     const list = $("#unmatchedList");
     list.innerHTML = "";
@@ -452,17 +516,41 @@ const Live = (() => {
       const pathBtn = $("#btnStatePath");
       pathBtn.hidden = false;
       pathBtn.addEventListener("click", () => {
-        const p = prompt("State file path on this device:", bridge.getStatePath());
-        if (p) { bridge.setStatePath(p); lastRaw = ""; poll(); }
+        const custom = bridge.getCustomPath ? bridge.getCustomPath() : "";
+        const now = bridge.getStatePath();
+        const p = prompt(
+          (custom ? "Using your path." : "Automatic: reading the newest state file.") +
+          "\nNow reading: " + now +
+          "\n\nEnter a path to always read that file, or leave empty for automatic:", custom);
+        if (p === null) return;                          // cancelled
+        const next = p.trim();
+        if (next === custom) return;                     // unchanged: don't pin anything
+        bridge.setStatePath(next);                       // "" = back to automatic
+        lastRaw = ""; lastSeq = -1; poll();
+        toast(next ? "Reading " + next : "Back to automatic");
       });
     }
     document.body.classList.add("live-mode");
+    // Any popup opened from elsewhere starts without a Legendary/Duo tag;
+    // offer cards set their own rarity right after opening.
+    const baseOpenPop = openPop;
+    openPop = function (id, anchor) { baseOpenPop(id, anchor); markPopRarity(""); };
+    // Live layout: the decision (offers) and your boons come first; the
+    // damage calculator moves below them and shrinks to one tappable row.
+    const page = document.querySelector(".page");
+    const sel = document.querySelector(".sel-section");
+    if (page && sel) { page.prepend(sel); page.prepend($("#offerSection")); }
+    const dp = $("#dmgpanel");
+    if (dp) dp.addEventListener("click", ev => {
+      if (ev.target.closest(".dp-toggle, .dp-breakdown")) return;
+      dp.classList.toggle("expanded");
+    });
     poll();
     setInterval(poll, POLL_MS);
     setInterval(renderStatus, 1000);
   }
 
-  return { init, duoTree, push, showInfo };
+  return { init, duoTree, push, showInfo, markPopRarity, needText };
 })();
 
 document.addEventListener("DOMContentLoaded", () => setTimeout(Live.init, 0));

@@ -186,3 +186,49 @@ body {
 .brand-sub { font-family: var(--sans); font-size: 12px; letter-spacing: 0; color: var(--ink-faint); }
 .pom-row em { display: inline; margin-left: 4px; }
 .live-pill.stale { color: #f0b04a; border-color: #7a5520; }
+
+/* ======================= Live layout (review fixes) ======================= */
+/* The run strip is what stays on screen; the brand bar scrolls away. */
+.live-mode .topbar { position: static; box-shadow: none; }
+.live-mode .status-strip { position: sticky; top: 0; z-index: 60; }
+
+/* Offers: one full-width column, decision first. */
+.offer-list { grid-template-columns: 1fr; gap: 10px; }
+.offer-desc {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.offer-title b { overflow-wrap: anywhere; }
+.offer-verdict {
+  margin: 0; font-family: var(--serif); font-weight: 700; font-size: 14px; line-height: 1.3;
+  padding: 4px 8px; border-left: 3px solid currentColor;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.v-duo { color: var(--hades-gold-hi); }
+.v-legendary { color: #ff9a2e; }
+.v-unlock { color: var(--parchment); }
+.v-opens { color: var(--ink-dim); font-weight: 600; }
+.tree-toggle {
+  font: inherit; font-size: 13px; color: var(--ink-dim); text-align: left;
+  min-height: 36px; padding: 6px 2px; background: none; border: 0; border-top: 1px solid var(--line-soft); width: 100%;
+}
+.tree-fold-rows { display: flex; flex-direction: column; gap: 4px; }
+
+/* Damage calculator in live mode: one compact row; tap to expand. */
+.live-mode .dmgpanel { cursor: pointer; padding: 8px 10px; }
+.live-mode .dmgpanel:not(.expanded) .dp-readout { grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.live-mode .dmgpanel:not(.expanded) .dp-stat { padding: 4px 6px; min-height: 44px; }
+.live-mode .dmgpanel:not(.expanded) .dp-stat-val { font-size: 15px; }
+.live-mode .dmgpanel:not(.expanded) .dp-stat-note,
+.live-mode .dmgpanel:not(.expanded) .dp-toggle,
+.live-mode .dmgpanel:not(.expanded) .dp-breakdown { display: none; }
+
+/* The game chooses the weapon; it's named in the strip instead. */
+.live-mode.weapon-locked .wpn-section { display: none; }
+
+/* Popups in live mode show the rarity and level, not editors. */
+.live-mode #popRarity { pointer-events: none; }
+.live-mode #popRarity .rar[aria-pressed="false"] { display: none; }
+.live-mode #lvDown, .live-mode #lvUp, .live-mode #popLevelLock { display: none; }
+#boonPop.pop-special-rarity #popRarity { display: none; }
+.pop-rarity-tag { font-family: var(--sans); font-weight: 700; font-size: 13px; letter-spacing: .04em; }
+.pop-rarity-tag:empty { display: none; }

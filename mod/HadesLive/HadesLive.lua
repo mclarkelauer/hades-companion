@@ -119,6 +119,9 @@ local function now()
   return nil
 end
 local seq = 0
+-- Identifies this game session: seq restarts at 0 when the game restarts,
+-- so the app compares seq only within the same session.
+HadesLive.Session = (tostring({}):match("0x%x+") or tostring({})):gsub("^0x", "")
 
 -- Rooms in the House of Hades, where CurrentRun isn't a live escape attempt.
 local function inHouse(roomName)
@@ -194,7 +197,8 @@ end
 
 function HadesLive.Snapshot(reason)
   local run = CurrentRun
-  local base = { reason = reason, time = now(), seq = seq, mod = HadesLive.Version }
+  local base = { reason = reason, time = now(), seq = seq, mod = HadesLive.Version,
+                 session = HadesLive.Session, heartbeat = HadesLive.HeartbeatStatus }
   local pok, pact = pcall(collectPact)
   if pok then base.pact = pact end
   if type(run) ~= "table" or type(run.Hero) ~= "table" then
@@ -414,9 +418,13 @@ end)
 -- clearing any offer left over if the close hook didn't fire.
 hook("StartRoom", function()
   HadesLive.Offer = nil
+  -- Start the heartbeat now: StartRoom runs the room's whole encounter, so
+  -- waiting for it to return left fights without live updates. (Before the
+  -- publish, so the written state already says the heartbeat is running.)
+  HadesLive.StartHeartbeat()
   HadesLive.Publish("StartRoom")
 end, function()
-  HadesLive.StartHeartbeat()   -- (re)start each room; replaces any older loop
+  HadesLive.StartHeartbeat()   -- and again after setup, in case the engine dropped threads on load
   HadesLive.Announce()         -- after setup, so the on-screen print has a HUD
 end)
 

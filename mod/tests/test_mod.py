@@ -180,6 +180,29 @@ L2 = game(); L2.execute("thread = nil; wait = nil"); run_mod(L2)
 L2.execute('CurrentRun = { CurrentRoom = { Name = "A" }, Hero = { Traits = {} } }; StartRoom(CurrentRun, CurrentRun.CurrentRoom)')
 check("no thread/wait -> hooks still work", "unavailable" in L2.eval("HadesLive.HeartbeatStatus") and read_state()["reason"] == "StartRoom")
 
+# 10. Heartbeat runs DURING a long room (StartRoom runs the whole encounter)
+L = game()
+L.execute(r"""
+  threads = {}
+  function thread(f, ...) local co = coroutine.create(f); threads[#threads+1] = co; coroutine.resume(co, ...) end
+  function wait(t) coroutine.yield() end
+  function step(n) for _ = 1, n or 1 do
+    for i = #threads, 1, -1 do local co = threads[i]
+      if coroutine.status(co) == "dead" then table.remove(threads, i) else coroutine.resume(co) end end end end
+  function StartRoom(run, room) for _ = 1, 30 do wait(1) end end   -- a 30 s fight
+""")
+run_mod(L)
+L.execute(r"""
+  CurrentRun = { CurrentRoom = { Name = "A_Combat01" }, Hero = { Health = 80, MaxHealth = 100, Traits = {} } }
+  thread(function() StartRoom(CurrentRun, CurrentRun.CurrentRoom) end)
+  step(2); CurrentRun.Hero.Health = 40; step(2)
+""")
+st = read_state()
+check("heartbeat live during the room's fight", st["health"] == 40 and st.get("heartbeat") == "running", st)
+check("state carries a session id", isinstance(st.get("session"), str) and len(st["session"]) > 0, st.get("session"))
+L.execute("step(40)")
+check("one heartbeat after the room ends", L.eval("(function() local n=0 for _,c in ipairs(threads) do if coroutine.status(c)~='dead' then n=n+1 end end return n end)()") == 1)
+
 w = max(len(n) for n,_,_ in results)
 for n, ok, d in results: print(("PASS " if ok else "FAIL ") + n.ljust(w), "" if ok else d)
 print(f"{sum(o for _,o,_ in results)}/{len(results)} passed")

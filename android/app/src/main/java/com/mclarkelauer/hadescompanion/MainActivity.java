@@ -177,6 +177,12 @@ public class MainActivity extends Activity {
             }
         }
 
+        /** The path set in the app, or "" when choosing automatically. */
+        @JavascriptInterface
+        public String getCustomPath() {
+            return prefs.getString(KEY_PATH, "");
+        }
+
         @JavascriptInterface
         public String getStatePath() {
             return resolveStateFile().getAbsolutePath();

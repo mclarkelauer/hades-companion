@@ -94,10 +94,12 @@ const Companion = (() => {
       r.style.anchorName = "--pop-unlock-" + k;
       r.innerHTML = (oid && BOON_BY_ID[oid] ? `<img src="${iconSrc(BOON_BY_ID[oid].icon)}" alt="">`
                                              : `<span class="tree-star">${u.leg ? "★" : "◇"}</span>`) +
-        `<span>Unlocks <b>${u.n}</b>${u.leg ? " <em>★ Legendary</em>" : ""}<small>${u.d}</small></span>`;
+        `<span>Unlocks <b>${u.n}</b>${u.leg ? " <em>★ Legendary</em>" : ""}` +
+        `<small>${(oid && BOON_BY_ID[oid] && BOON_BY_ID[oid].desc) || u.d}</small></span>`;
       r.addEventListener("click", ev => {
         ev.stopPropagation();
-        if (oid && BOON_BY_ID[oid]) openPop(oid, r); else showTrait(k);
+        if (oid && BOON_BY_ID[oid]) { openPop(oid, r); if (u.leg) Live.markPopRarity("Legendary"); }
+        else showTrait(k);
       });
       rows.push(r);
     }
@@ -120,7 +122,8 @@ const Companion = (() => {
         `<span>${Math.ceil(hp)} / ${Math.round(max)}</span></div>` : "") +
       (dd != null ? `<span class="ss-dd" title="Death Defiance">${"♥".repeat(dd) || "—"}</span>` : "") +
       (s.money != null ? `<span class="ss-money" title="Obols">◎ ${Math.floor(s.money)}</span>` : "") +
-      `<span class="ss-where">${region}${s.depth != null ? " · Chamber " + s.depth : ""}</span>`;
+      `<span class="ss-where">${(WEAPON_BY_ID[state.weapon] || {}).name ? WEAPON_BY_ID[state.weapon].name + " · " : ""}` +
+      `${region}${s.depth != null ? " · Chamber " + s.depth : ""}</span>`;
   }
 
   /* ------------------------------ gods panel ---------------------------- */
@@ -176,8 +179,7 @@ const Companion = (() => {
     };
     section("Your Duos", mineDuos, d => d.effect);
     section("Duos available now", ready, () => "Ready: either god can offer it");
-    section("Duos in reach", inReach, d => "needs: " + d.req.filter(g => !groupMet(g, sel))
-      .map(g => g.map(id => BOON_BY_ID[id] ? BOON_BY_ID[id].name : id).join(" / ")).join("  +  "));
+    section("Duos in reach", inReach, d => "needs " + d.req.filter(g => !groupMet(g, sel)).map(Live.needText).join(" + "));
     if (olympians.length < GOD_POOL) {
       section("One more god away", oneAway.slice(0, 6), d =>
         "needs " + d.gods.filter(g => !met.has(g)).map(g => GOD_BY_ID[g].name).join(" + "));
@@ -291,5 +293,5 @@ const Companion = (() => {
     }
   });
 
-  return { update, unlockRows, showTrait, norm, traitName };
+  return { update, unlockRows, unlocksFrom, showTrait, norm, traitName };
 })();
