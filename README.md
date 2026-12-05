@@ -36,7 +36,10 @@ On first launch, allow **All files access** so it can read the state file.
 1. Put `ModImporter` in `Hades/Content` and `ModUtil` in `Hades/Content/Mods`.
 2. Unzip the release zip into `Hades/Content/Mods`. It contains a
    `HadesLive` folder, so you end up with `Content/Mods/HadesLive/`.
-3. Run `modimporter` once inside the container (and again after game updates).
+3. Put `run-modimporter.bat` (from the release) next to `modimporter.exe` in
+   `Hades/Content` and run it once (and again after game or mod updates).
+   GameNative mounts the game at a drive root like `A:\`, so plain
+   `modimporter.exe` fails with `KeyError: 'A:'`; the .bat passes `--game Hades`.
 4. Edit `OutputPaths` in `HadesLive.lua` if your container's shared drive isn't
    `D:` — it must point somewhere Android can see (e.g. Download).
 
