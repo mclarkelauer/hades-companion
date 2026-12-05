@@ -66,7 +66,10 @@ const Live = (() => {
     if (s.error) { setStatus(s.error, false); return; }
     // Two readers (Android push + page poll) can deliver out of order: never
     // go back to an older write from the same game session.
-    if (s.session && s.session === lastSession && typeof s.seq === "number" && s.seq <= lastSeq) return;
+    // A big jump backwards is a game restart that happened to reuse the id
+    // (the push/poll race only ever swaps writes a few apart).
+    if (s.session && s.session === lastSession && typeof s.seq === "number" &&
+        s.seq <= lastSeq && s.seq >= lastSeq - 20) return;
     if (s.session) { lastSession = s.session; lastSeq = typeof s.seq === "number" ? s.seq : -1; }
     lastRaw = raw;
     lastState = s;
@@ -168,6 +171,7 @@ const Live = (() => {
     const sig = JSON.stringify([state.weapon, [...sel].sort(), bonus,
       Object.entries(dae).map(([w, set]) => [w, [...set].sort()]), allTraits]);
     ownedSig = JSON.stringify(allTraits);
+    ownedDuoIds = new Set((s.traits || []).map(t => resolve(t.name)).filter(x => x && DUO_BY_ID[x]));
     const changed = sig !== shownSig;
     if (changed) {
       shownSig = sig;
@@ -186,10 +190,29 @@ const Live = (() => {
   // For a candidate boon id, given the current selection:
   //   completes: duos not ready now that become ready with it
   //   opens:     duos it advances (fills a missing group) but that still need more
-  function duoTree(id, sel) {
+  // The owned boon a pick would swap out: what the game says, else the boon
+  // you hold in the same slot (Attack, Special, Cast, Dash, Call).
+  const SWAP_SLOTS = new Set(["attack", "special", "cast", "dash", "call"]);
+  function replacedBy(id, offer) {
+    const r = offer && offer.replaces ? resolve(offer.replaces) : null;
+    if (r && state.selected.has(r)) return r;
+    const slot = BOON_BY_ID[id] && BOON_BY_ID[id].slot;
+    if (!SWAP_SLOTS.has(slot)) return null;
+    for (const x of state.selected) if (x !== id && BOON_BY_ID[x].slot === slot) return x;
+    return null;
+  }
+
+  // For a candidate boon id, given the current selection (and the boon it
+  // would replace, if any):
+  //   completes: duos not ready now that become ready with it
+  //   opens:     duos it advances but that still need more
+  //   breaks:    duos ready now that the swap would take out of reach
+  function duoTree(id, sel, replaced) {
     const after = new Set(sel); after.add(id);
-    const completes = [], opens = [];
+    if (replaced) after.delete(replaced);
+    const completes = [], opens = [], breaks = [];
     for (const duo of DUOS) {
+      if (replaced && duoReady(duo, sel) && !duoReady(duo, after) && !ownedDuoIds.has(duo.id)) { breaks.push(duo); continue; }
       if (duoReady(duo, sel)) continue;
       const missingBefore = duo.req.filter(g => !groupMet(g, sel));
       if (!missingBefore.some(g => g.includes(id))) continue;
@@ -197,7 +220,7 @@ const Live = (() => {
       const stillMissing = duo.req.filter(g => !groupMet(g, after));
       opens.push({ duo, needs: stillMissing });
     }
-    return { completes, opens };
+    return { completes, opens, breaks };
   }
 
   const nameOf = id => (BOON_BY_ID[id] || DUO_BY_ID[id] || DAEDALUS_BY_ID[id] || { name: id }).name;
@@ -297,6 +320,7 @@ const Live = (() => {
 
   let shownOfferSig = "";
   let ownedSig = "";                 // all owned traits; set in apply()
+  let ownedDuoIds = new Set();
   function renderOffer(offer) {
     const box = $("#offerSection");
     const list = $("#offerList");
@@ -324,22 +348,30 @@ const Live = (() => {
       if (id && iconOf(id)) head += `<img src="${iconSrc(iconOf(id))}" alt="">`;
       head += `<div class="offer-title"><b>${title}</b>`;
       head += `<span class="offer-rarity" style="color:${rColor}">${o.rarity || ""}</span>`;
-      if (o.replaces) head += `<span class="offer-note">replaces ${nameOf(resolve(o.replaces) || o.replaces)}</span>`;
+      if (o.replaces && !(id && BOON_BY_ID[id])) head += `<span class="offer-note">replaces ${nameOf(resolve(o.replaces) || o.replaces)}</span>`;
       if (o.secondary) head += `<span class="offer-note">curse: ${o.secondary}</span>`;
       head += `</div></div>`;
       card.innerHTML = head;
 
       // What picking this does, strongest first: one verdict line per card.
-      const tree = id && BOON_BY_ID[id] ? duoTree(id, sel) : { completes: [], opens: [] };
-      const unlocks = Companion.unlocksFrom(o.name);
+      const swapped = id && BOON_BY_ID[id] ? replacedBy(id, o) : null;
+      const tree = id && BOON_BY_ID[id] ? duoTree(id, sel, swapped) : { completes: [], opens: [], breaks: [] };
+      const swappedName = swapped ? (((lastState && lastState.traits) || []).find(t => resolve(t.name) === swapped) || {}).name || null : null;
+      const unlocks = Companion.unlocksFrom(o.name, swappedName);
       const legend = unlocks.filter(k => TRAITS[k].leg);
       let verdict = null;
-      if (id && DUO_BY_ID[id]) verdict = ["v-duo", "◆ Duo boon"];
+      if (tree.breaks.length) verdict = ["v-breaks", `⚠ Replaces ${nameOf(swapped)}: loses ${tree.breaks.map(d => d.name).join(" & ")}`];
+      else if (id && DUO_BY_ID[id]) verdict = ["v-duo", "◆ Duo boon"];
       else if (tree.completes.length) verdict = ["v-duo", "◆ Completes " + tree.completes.map(d => d.name).join(" & ")];
       else if (legend.length) verdict = ["v-legendary", "★ Unlocks " + legend.map(k => TRAITS[k].n).join(" & ")];
       else if (unlocks.length) verdict = ["v-unlock", "◇ Unlocks " + unlocks.map(k => TRAITS[k].n).join(", ")];
       else if (tree.opens.length) verdict = ["v-opens", `Opens ${tree.opens.length} Duo${tree.opens.length > 1 ? "s" : ""}`];
       if (verdict) card.appendChild(el("p", "offer-verdict " + verdict[0], verdict[1]));
+      // A swap not already named by a warning: say what goes, plainly.
+      if (swapped && !tree.breaks.length) {
+        const b = bonusOf(swapped);
+        card.appendChild(el("p", "offer-swap", `Replaces your ${nameOf(swapped)} (${RARITIES[b.r] || "common"}, Lv ${b.l})`));
+      }
 
       const desc = descOf(id) || (tr && tr.d) || "";
       if (desc) card.appendChild(el("p", "offer-desc", desc));
@@ -351,7 +383,7 @@ const Live = (() => {
         card.style.anchorName = "--pop-offer-" + i;
         card.addEventListener("click", ev => {
           if (ev.target.closest(".tree-row, .tree-toggle")) return;
-          if (!state.selected.has(id)) state.bonus[id] = { r: RARITY_INDEX[o.rarity] ?? 0, l: 1 };
+          if (!state.selected.has(id)) { state.bonus[id] = { r: RARITY_INDEX[o.rarity] ?? 0, l: 1 }; previewBonusId = id; }
           openPop(id, card);
           markPopRarity(o.rarity);
         });
@@ -392,6 +424,16 @@ const Live = (() => {
       list.appendChild(card);
     });
   }
+
+  // An offer's rarity is a preview only: drop it when its popup closes.
+  let previewBonusId = null;
+  document.addEventListener("DOMContentLoaded", () => {
+    const pop = $("#boonPop");
+    if (pop) pop.addEventListener("toggle", e => {
+      if (e.newState === "closed" && previewBonusId && !state.selected.has(previewBonusId)) delete state.bonus[previewBonusId];
+      if (e.newState === "closed") previewBonusId = null;
+    });
+  });
 
   // "any Athena boon" when a requirement is a whole god's list, else "A / B".
   function needText(group) {
@@ -443,7 +485,7 @@ const Live = (() => {
         if (!pick.value) return;
         if (pick.value === "__ignore") { ignored[name] = true; save(IGN_KEY, ignored); }
         else { learned[name] = pick.value; save(LS_KEY, learned); }
-        lastRaw = ""; poll();
+        if (lastState) apply(lastState);          // re-read would be dropped as "not newer"
       });
       row.append(label, pick);
       list.appendChild(row);

@@ -121,7 +121,17 @@ end
 local seq = 0
 -- Identifies this game session: seq restarts at 0 when the game restarts,
 -- so the app compares seq only within the same session.
-HadesLive.Session = (tostring({}):match("0x%x+") or tostring({})):gsub("^0x", "")
+-- A table's address, plus os.time/os.clock when available, so a restart
+-- that reuses the address still gets a different id. (The app also treats a
+-- large backwards jump in seq as a restart.)
+do
+  local id = tostring({}):gsub("^table:%s*", ""):gsub("^0x", "")
+  if type(os) == "table" then
+    if type(os.time) == "function" then local ok, t = pcall(os.time); if ok then id = id .. "-" .. tostring(t) end end
+    if type(os.clock) == "function" then local ok, c = pcall(os.clock); if ok then id = id .. "-" .. tostring(math.floor(c * 1000)) end end
+  end
+  HadesLive.Session = id
+end
 
 -- Rooms in the House of Hades, where CurrentRun isn't a live escape attempt.
 local function inHouse(roomName)
@@ -324,14 +334,19 @@ function HadesLive.StartHeartbeat()
   -- generation and stops, so there is only ever one heartbeat running.
   loopGen = loopGen + 1
   local myGen = loopGen
+  HadesLive.HeartbeatStatus = "running"          -- set first: the loop may report "stopped" itself
   local ok, err = pcall(thread, function()
     while myGen == loopGen do
-      wait(HadesLive.Config.TickSeconds)
+      local wok, werr = pcall(wait, HadesLive.Config.TickSeconds)
+      if not wok then
+        if myGen == loopGen then HadesLive.HeartbeatStatus = "stopped: " .. tostring(werr) end
+        return
+      end
       if myGen ~= loopGen then break end
       pcall(HadesLive.Tick)
     end
   end)
-  HadesLive.HeartbeatStatus = ok and "running" or ("failed: " .. tostring(err))
+  if not ok then HadesLive.HeartbeatStatus = "failed: " .. tostring(err) end
 end
 
 -- ---------- current offer (boon choice menu) ----------

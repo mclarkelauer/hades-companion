@@ -203,6 +203,18 @@ check("state carries a session id", isinstance(st.get("session"), str) and len(s
 L.execute("step(40)")
 check("one heartbeat after the room ends", L.eval("(function() local n=0 for _,c in ipairs(threads) do if coroutine.status(c)~='dead' then n=n+1 end end return n end)()") == 1)
 
+# 11. A heartbeat whose wait() fails says so instead of claiming "running"
+L = game()
+L.execute(r"""
+  threads = {}
+  function thread(f, ...) local co = coroutine.create(f); threads[#threads+1] = co; coroutine.resume(co, ...) end
+  function wait(t) error("engine refused") end
+""")
+run_mod(L)
+L.execute('CurrentRun = { CurrentRoom = { Name = "A" }, Hero = { Traits = {} } }; StartRoom(CurrentRun, CurrentRun.CurrentRoom)')
+check("dead heartbeat reported", str(L.eval("HadesLive.HeartbeatStatus")).startswith("stopped:"), L.eval("HadesLive.HeartbeatStatus"))
+check("session id has no 'table:' prefix", "table" not in str(L.eval("HadesLive.Session")), L.eval("HadesLive.Session"))
+
 w = max(len(n) for n,_,_ in results)
 for n, ok, d in results: print(("PASS " if ok else "FAIL ") + n.ljust(w), "" if ok else d)
 print(f"{sum(o for _,o,_ in results)}/{len(results)} passed")

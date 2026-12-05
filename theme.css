@@ -232,3 +232,5 @@ body {
 #boonPop.pop-special-rarity #popRarity { display: none; }
 .pop-rarity-tag { font-family: var(--sans); font-weight: 700; font-size: 13px; letter-spacing: .04em; }
 .pop-rarity-tag:empty { display: none; }
+.v-breaks { color: #ff8a6a; }
+.offer-swap { margin: 0; font-size: 13px; color: var(--ink-dim); }

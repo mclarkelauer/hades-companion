@@ -65,9 +65,10 @@ const Companion = (() => {
 
   // Non-Duo boons with prerequisites that picking `name` would make available
   // (Duos are already covered by the Oracle's tree).
-  function unlocksFrom(name) {
+  function unlocksFrom(name, removed) {
     name = norm(name);
     const after = new Set(owned); after.add(name);
+    if (removed) after.delete(norm(removed));      // the boon this pick swaps out
     const out = [];
     for (const [k, t] of Object.entries(TRAITS)) {
       if (t.duo || !t.t || owned.has(k) || k === name) continue;
