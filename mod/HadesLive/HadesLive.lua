@@ -26,6 +26,8 @@ HadesLive.Config = {
     "D:/HadesLive/state.json",
     "D:/state.json",
     "Z:/sdcard/Download/HadesLive/state.json",
+    "Z:/sdcard/Download/state.json",
+    "Z:/storage/emulated/0/Download/state.json",
   },
   -- Also print each update to the game log/stdout (useful for debugging,
   -- and lets StyxScribe pick it up if direct file writes are blocked).
@@ -129,15 +131,22 @@ function HadesLive.Snapshot(reason)
   }
 end
 
+-- Last outcome, shown in the in-game notice: the path written, or why not.
+HadesLive.WriteStatus = "not tried yet"
+
 local function writeFile(json)
+  local lastErr = nil
   for _, path in ipairs(HadesLive.Config.OutputPaths) do
-    local ok, f = pcall(io.open, path, "w")
+    local ok, f, err = pcall(io.open, path, "w")
     if ok and f then
       f:write(json)
       f:close()
+      HadesLive.WriteStatus = "writing to " .. path
       return path
     end
+    lastErr = ok and err or f
   end
+  HadesLive.WriteStatus = "no writable path (" .. tostring(lastErr) .. ")"
   return nil
 end
 
@@ -150,6 +159,8 @@ function HadesLive.Publish(reason)
   local wrote = nil
   if io and io.open then
     wrote = writeFile(json)
+  else
+    HadesLive.WriteStatus = "file writing unavailable (no Lua io)"
   end
   if not wrote and not warned then
     warned = true
@@ -186,13 +197,26 @@ end
 -- Shown once per game session, on the first room you enter, using ModUtil's
 -- on-screen print helpers (whichever one this ModUtil version has).
 local announced = false
+-- Can Lua write a file at all? Tries the game's own working folder, which
+-- separates "no file access" from "the D: path is wrong".
+local function ioProbe()
+  if not (io and io.open) then return "no Lua io" end
+  local ok, f = pcall(io.open, "HadesLive_probe.txt", "w")
+  if ok and f then f:write("ok"); f:close(); return "io works" end
+  return "io present but can't write"
+end
+
 function HadesLive.Announce()
   if announced then return end
   announced = true
   local h = ModUtil and ModUtil.Hades
   if not h then return end
-  if h.PrintStack and pcall(h.PrintStack, HadesLive.Label, 6) then return end
-  if h.PrintDisplay then pcall(h.PrintDisplay, HadesLive.Label, 6) end
+  local lines = { HadesLive.Label, HadesLive.WriteStatus .. " | " .. ioProbe() }
+  for _, line in ipairs(lines) do
+    if not (h.PrintStack and pcall(h.PrintStack, line, 12)) and h.PrintDisplay then
+      pcall(h.PrintDisplay, line, 12)
+    end
+  end
 end
 
 -- ---------- hooks ----------
