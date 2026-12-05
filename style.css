@@ -906,3 +906,16 @@ body.picker-open { overflow: hidden; }
 .live-mode .chip-x,
 .live-mode #btnNewBoon,
 .live-mode #popSelect { display: none; }
+
+/* ======================= Pact of Punishment (Heat) ======================== */
+.pact-section { display: flex; flex-direction: column; gap: 8px; }
+.pact-heat { margin-left: 6px; color: #e8794a; letter-spacing: .04em; }
+.pact-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.pact-chip {
+  font: inherit; font-size: 12px; display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 8px; border-radius: 8px; border: 1px solid #5a2a1c;
+  background: rgba(232, 121, 74, .08); color: var(--ink);
+}
+.pact-chip b { font-weight: 600; }
+.pact-pips { color: #e8794a; letter-spacing: 1px; font-size: 10px; }
+.pact-cost { color: var(--ink-dim); font-size: 11px; }

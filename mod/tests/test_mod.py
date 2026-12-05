@@ -116,6 +116,35 @@ check("no ModUtil + no print -> no error", ok and L.eval("HadesLive") is None)
 L = game(); L.execute("RemoveTrait = nil; DoUnlockRoomExits = nil"); run_mod(L)
 check("missing hooks skipped and logged", sum("skipping hook" in v for v in L.eval("logs").values()) == 2)
 
+# 8. Pact of Punishment: discovered from game data, Heat from Cost / CostTable
+L = game(); run_mod(L)
+L.execute(r"""
+  MetaUpgradeData = {
+    EnemyDamageShrineUpgrade = { Cost = 1, MaxInvestment = 5 },
+    BossDifficultyShrineUpgrade = { CostTable = { 1, 2, 3, 4 }, MaxInvestment = 4 },
+    EnemySpeedShrineUpgrade = { Cost = 3, MaxInvestment = 2 },
+    HealthMetaUpgrade = { Cost = 10 },            -- a mirror talent, not Pact
+    WeirdShrineUpgrade = { MaxInvestment = 1 },   -- no cost info
+  }
+  GameState = { MetaUpgrades = { EnemyDamageShrineUpgrade = 3, BossDifficultyShrineUpgrade = 2,
+                                 EnemySpeedShrineUpgrade = 0, HealthMetaUpgrade = 5 } }
+  CurrentRun = { CurrentRoom = { Name = "A_Combat01" }, Hero = { Traits = {} } }
+  StartRoom(CurrentRun, CurrentRun.CurrentRoom)
+""")
+pact = read_state().get("pact") or {}
+conds = {c["name"]: c for c in pact.get("conditions", [])}
+check("pact: only ranked ShrineUpgrades", set(conds) == {"EnemyDamageShrineUpgrade", "BossDifficultyShrineUpgrade"}, conds)
+check("pact: flat cost heat", conds.get("EnemyDamageShrineUpgrade", {}).get("heat") == 3)
+check("pact: cost table heat", conds.get("BossDifficultyShrineUpgrade", {}).get("heat") == 3)
+check("pact: total heat", pact.get("heat") == 6, pact)
+L.execute('GameState.MetaUpgrades.WeirdShrineUpgrade = 1; StartRoom(CurrentRun, CurrentRun.CurrentRoom)')
+pact = read_state().get("pact") or {}
+check("pact: unknown cost -> no wrong total", pact.get("heat") is None and len(pact["conditions"]) == 3, pact)
+L.execute('MetaUpgradeData = nil; StartRoom(CurrentRun, CurrentRun.CurrentRoom)')
+check("pact: missing game data is harmless", "pact" not in read_state() and read_state()["inRun"] is True)
+L.execute('MetaUpgradeData = { EnemyDamageShrineUpgrade = { Cost = 1 } }; CurrentRun = nil; StartRoom(nil, nil)')
+check("pact: sent in House / before a run", (read_state().get("pact") or {}).get("heat") == 3)
+
 w = max(len(n) for n,_,_ in results)
 for n, ok, d in results: print(("PASS " if ok else "FAIL ") + n.ljust(w), "" if ok else d)
 print(f"{sum(o for _,o,_ in results)}/{len(results)} passed")

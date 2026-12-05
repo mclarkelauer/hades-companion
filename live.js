@@ -102,6 +102,7 @@ const Live = (() => {
 
   function apply(s) {
     if (s.mod && s.mod !== modVersion) { modVersion = s.mod; renderVersion(); }
+    renderPact(s.pact);
     if (!s.inRun) {
       // In the House (or before a save loads): last run's boons are history.
       setStatus("in the House", true);
@@ -205,6 +206,7 @@ const Live = (() => {
     const pop = $("#infoPop");
     const duo = DUO_BY_ID[id], hammer = DAEDALUS_BY_ID[id];
     if (!pop || !(duo || hammer)) return;
+    $("#infoIcon").hidden = false;
     $("#infoIcon").src = iconSrc(iconOf(id));
     $("#infoName").textContent = nameOf(id);
     $("#infoSub").textContent = duo
@@ -226,6 +228,53 @@ const Live = (() => {
         req.appendChild(row);
       }
     }
+    if (pop.matches(":popover-open")) pop.hidePopover();
+    pop.showPopover();
+  }
+
+  /* --------------------------- Pact / Heat ------------------------------ */
+  // "EnemyDamageShrineUpgrade" -> "Enemy Damage" when we don't know its name.
+  const pactName = n => (PACT_INFO[n] && PACT_INFO[n].name) ||
+    n.replace(/ShrineUpgrade$/, "").replace(/([a-z])([A-Z])/g, "$1 $2");
+
+  let shownPactSig = null;
+  function renderPact(pact) {
+    const sig = JSON.stringify(pact || null);
+    if (sig === shownPactSig) return;
+    shownPactSig = sig;
+    const box = $("#pactSection");
+    const list = $("#pactList");
+    list.innerHTML = "";
+    const conds = (pact && pact.conditions) || [];
+    box.hidden = !pact;
+    if (!pact) return;
+    const heat = pact.gameHeat ?? pact.heat;
+    $("#pactHeat").textContent = heat != null ? `Heat ${heat}` : "";
+    if (!conds.length) { list.appendChild(el("span", "empty-note", "No Heat this run.")); return; }
+    for (const c of conds) {
+      const chip = el("button", "pact-chip tappable");
+      chip.type = "button";
+      const pips = c.max ? "●".repeat(c.rank) + "○".repeat(Math.max(0, c.max - c.rank)) : "rank " + c.rank;
+      chip.innerHTML = `<b>${pactName(c.name)}</b><span class="pact-pips">${pips}</span>` +
+        (c.heat != null ? `<span class="pact-cost">+${c.heat}</span>` : "");
+      chip.addEventListener("click", () => showPactInfo(c));
+      list.appendChild(chip);
+    }
+  }
+
+  function showPactInfo(c) {
+    const pop = $("#infoPop");
+    const info = PACT_INFO[c.name];
+    $("#infoIcon").removeAttribute("src");
+    $("#infoIcon").hidden = true;
+    $("#infoName").textContent = pactName(c.name);
+    $("#infoSub").textContent = `Pact of Punishment · rank ${c.rank}${c.max ? " of " + c.max : ""}` +
+      (c.heat != null ? ` · +${c.heat} Heat` : "");
+    $("#infoDesc").textContent = info ? info.desc : "No description yet for this condition.";
+    const note = $("#infoNote");
+    note.textContent = c.name;            // internal name, handy for fixing names
+    note.hidden = false;
+    $("#infoReq").innerHTML = "";
     if (pop.matches(":popover-open")) pop.hidePopover();
     pop.showPopover();
   }

@@ -149,9 +149,54 @@ local function collectTraits(hero)
   return order
 end
 
+-- Pact of Punishment: every "...ShrineUpgrade" entry in the game's own
+-- MetaUpgradeData, with the rank you've set (GameState.MetaUpgrades) and the
+-- Heat it adds, computed from the game's own Cost / CostTable. Discovered
+-- at runtime, so no condition names are hard-coded here.
+local function heatFor(data, rank)
+  if type(data.CostTable) == "table" then
+    local total = 0
+    for i = 1, rank do
+      local c = plain(data.CostTable[i])
+      if type(c) ~= "number" then return nil end
+      total = total + c
+    end
+    return total
+  end
+  local cost = plain(data.Cost)
+  if type(cost) == "number" then return cost * rank end
+  return nil
+end
+
+local function collectPact()
+  local defs = MetaUpgradeData
+  local owned = type(GameState) == "table" and GameState.MetaUpgrades or nil
+  if type(defs) ~= "table" or type(owned) ~= "table" then return nil end
+  local list, total, complete = {}, 0, true
+  for name, data in pairs(defs) do
+    if type(name) == "string" and name:find("ShrineUpgrade$") and type(data) == "table" then
+      local rank = plain(owned[name])
+      if type(rank) == "number" and rank > 0 then
+        local heat = heatFor(data, rank)
+        if heat then total = total + heat else complete = false end
+        list[#list + 1] = { name = name, rank = rank, max = plain(data.MaxInvestment), heat = heat }
+      end
+    end
+  end
+  table.sort(list, function(a, b) return a.name < b.name end)
+  local pact = { conditions = list, heat = complete and total or nil }
+  -- The game's own total, if it has a function for it (name unconfirmed).
+  if type(GetTotalSpentShrinePoints) == "function" then
+    pact.gameHeat = safe(function() return GetTotalSpentShrinePoints() end)
+  end
+  return pact
+end
+
 function HadesLive.Snapshot(reason)
   local run = CurrentRun
   local base = { reason = reason, time = now(), seq = seq, mod = HadesLive.Version }
+  local pok, pact = pcall(collectPact)
+  if pok then base.pact = pact end
   if type(run) ~= "table" or type(run.Hero) ~= "table" then
     base.inRun = false
     return base

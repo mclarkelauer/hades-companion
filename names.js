@@ -172,3 +172,26 @@ const WEAPON_MAP = {
 
 // Rarity names used by the game -> Boon Oracle rarity index
 const RARITY_INDEX = { Common: 0, Rare: 1, Epic: 2, Heroic: 3 };
+
+// Pact of Punishment conditions: internal name -> display name + short effect.
+// Only "EnemyDamageShrineUpgrade" is confirmed from game data; the other
+// internal names are best knowledge. Unknown names still show, using a
+// readable form of the game's own name (see pactName in live.js).
+const PACT_INFO = {
+  EnemyDamageShrineUpgrade:   { name: "Hard Labor",            desc: "Foes deal more damage (+20% per rank)." },
+  HealingReductionShrineUpgrade: { name: "Lasting Consequences", desc: "Restoring health is less effective (−25% per rank)." },
+  ShopPricesShrineUpgrade:    { name: "Convenience Fee",       desc: "Charon's prices are higher (+40% per rank)." },
+  EnemyCountShrineUpgrade:    { name: "Jury Summons",          desc: "Encounters have more foes (+20% per rank)." },
+  BossDifficultyShrineUpgrade:{ name: "Extreme Measures",      desc: "Bosses gain new abilities; each rank changes the next boss in order." },
+  EnemyHealthShrineUpgrade:   { name: "Calisthenics Program",  desc: "Foes have more health (+15% per rank)." },
+  EnemyEliteShrineUpgrade:    { name: "Benefits Package",      desc: "Armored foes gain extra perks (1 per rank)." },
+  MinibossCountShrineUpgrade: { name: "Middle Management",     desc: "Encounters can include mini-bosses." },
+  ForceSellShrineUpgrade:     { name: "Underworld Customs",    desc: "You must give up a boon in each region." },
+  EnemySpeedShrineUpgrade:    { name: "Forced Overtime",       desc: "Foes move and attack faster (+20% per rank)." },
+  TrapDamageShrineUpgrade:    { name: "Heightened Security",   desc: "Traps deal much more damage." },
+  MetaUpgradeStrikeThroughShrineUpgrade: { name: "Routine Inspection", desc: "Mirror of Night talents are disabled (more per rank)." },
+  EnemyShieldShrineUpgrade:   { name: "Damage Control",        desc: "Foes start with shields that absorb hits (+1 per rank)." },
+  ReducedLootChoicesShrineUpgrade: { name: "Approval Process",  desc: "Fewer boon and upgrade choices (−1 per rank)." },
+  BiomeSpeedShrineUpgrade:    { name: "Tight Deadline",        desc: "Each region has a time limit (shorter per rank)." },
+  NoInvulnerabilityShrineUpgrade: { name: "Personal Liability", desc: "No brief invulnerability after taking damage." },
+};
