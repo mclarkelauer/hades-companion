@@ -47,7 +47,7 @@ jobs:
           grep -q "HadesLive.Version = \"${RELEASE_TAG}\"" mod/HadesLive/HadesLive.lua
           cp android/app/build/outputs/apk/release/app-release.apk "dist/HadesCompanion-${RELEASE_TAG}.apk"
           (cd mod && zip -r "../dist/HadesLive-mod-${RELEASE_TAG}.zip" HadesLive)
-          cp tools/run-modimporter.bat dist/
+          cp tools/run-modimporter.bat tools/clean-modimporter.bat dist/
 
       - uses: softprops/action-gh-release@v2
         with:

@@ -33,13 +33,16 @@ Add this repo's URL in Obtainium. Every push to `main` publishes a release
 On first launch, allow **All files access** so it can read the state file.
 
 ### 2. Mod (inside GameNative's Hades container)
-1. Put `ModImporter` in `Hades/Content` and `ModUtil` in `Hades/Content/Mods`.
+1. Put `modimporter.exe` in `Hades/Content` and ModUtil in
+   `Hades/Content/Mods/ModUtil` — check that `Mods/ModUtil/modfile.txt` exists
+   (not `Mods/ModUtil/ModUtil/...`). ModImporter's output should list ModUtil.
 2. Unzip the release zip into `Hades/Content/Mods`. It contains a
    `HadesLive` folder, so you end up with `Content/Mods/HadesLive/`.
 3. Put `run-modimporter.bat` (from the release) next to `modimporter.exe` in
    `Hades/Content` and run it once (and again after game or mod updates).
    GameNative mounts the game at a drive root like `A:\`, so plain
    `modimporter.exe` fails with `KeyError: 'A:'`; the .bat passes `--game Hades`.
+   To undo all mods, run `clean-modimporter.bat` the same way.
 4. Edit `OutputPaths` in `HadesLive.lua` if your container's shared drive isn't
    `D:` — it must point somewhere Android can see (e.g. Download).
 

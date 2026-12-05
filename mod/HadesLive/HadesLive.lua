@@ -5,6 +5,12 @@
   Requires ModUtil. Install into Hades/Content/Mods/HadesLive and run modimporter.
 ]]
 
+-- Without ModUtil this mod does nothing, rather than breaking the game.
+if type(ModUtil) ~= "table" or not (ModUtil.Mod and ModUtil.Path) then
+  print("HadesLive: ModUtil not found - install ModUtil in Content/Mods/ModUtil. HadesLive is disabled.")
+  return
+end
+
 ModUtil.Mod.Register("HadesLive")
 
 -- Stamped with the release tag by CI (see .github/workflows/release.yml).
@@ -190,52 +196,62 @@ function HadesLive.Announce()
 end
 
 -- ---------- hooks ----------
+-- Only wraps game functions that exist; a wrong name is skipped, never fatal.
+local function hook(name, fn)
+  if type(_G[name]) ~= "function" then
+    print("HadesLive: skipping hook, game function not found: " .. name)
+    return
+  end
+  local ok, err = pcall(ModUtil.Path.Wrap, name, fn, HadesLive)
+  if not ok then print("HadesLive: could not hook " .. name .. ": " .. tostring(err)) end
+end
+
 -- Boon / hammer / Chaos choice menu opens: publish what is on offer
-ModUtil.Path.Wrap("OpenUpgradeChoiceMenu", function(base, lootData, ...)
+hook("OpenUpgradeChoiceMenu", function(base, lootData, ...)
   HadesLive.Offer = safe(function() return collectOffer(lootData) end)
   HadesLive.Publish("OfferOpened")
   return base(lootData, ...)
-end, HadesLive)
+end)
 
 -- Menu closed (picked or rerolled away): clear the offer
-ModUtil.Path.Wrap("CloseUpgradeChoiceScreen", function(base, ...)
+hook("CloseUpgradeChoiceScreen", function(base, ...)
   local r = base(...)
   HadesLive.Offer = nil
   HadesLive.Publish("OfferClosed")
   return r
-end, HadesLive)
+end)
 
 -- Entering a room
-ModUtil.Path.Wrap("StartRoom", function(base, currentRun, currentRoom)
+hook("StartRoom", function(base, currentRun, currentRoom)
   local r = base(currentRun, currentRoom)
   HadesLive.Publish("StartRoom")
   pcall(HadesLive.Announce)
   return r
-end, HadesLive)
+end)
 
 -- Gaining a boon / hammer / Pom / keepsake
-ModUtil.Path.Wrap("AddTraitToHero", function(base, args)
+hook("AddTraitToHero", function(base, args)
   local r = base(args)
   HadesLive.Publish("AddTrait")
   return r
-end, HadesLive)
+end)
 
 -- Losing a boon (Chaos curses ending, selling at Purging Pool)
-ModUtil.Path.Wrap("RemoveTrait", function(base, ...)
+hook("RemoveTrait", function(base, ...)
   local r = base(...)
   HadesLive.Publish("RemoveTrait")
   return r
-end, HadesLive)
+end)
 
 -- Room cleared (health/money after fights)
-ModUtil.Path.Wrap("DoUnlockRoomExits", function(base, ...)
+hook("DoUnlockRoomExits", function(base, ...)
   local r = base(...)
   HadesLive.Publish("RoomCleared")
   return r
-end, HadesLive)
+end)
 
 -- Death
-ModUtil.Path.Wrap("KillHero", function(base, ...)
+hook("KillHero", function(base, ...)
   HadesLive.Publish("Death")
   return base(...)
-end, HadesLive)
+end)
