@@ -47,19 +47,37 @@ const Live = (() => {
     return "";
   }
 
+  // Every update, whether polled here or pushed by the Android app, lands here.
+  let lastUpdateAt = 0;            // when the content last changed (ms)
+  let lastReason = "";
+  function ingest(raw) {
+    if (!enabled) return;
+    if (!raw) {
+      // Nothing to read. Only say "waiting" if nothing has ever arrived; an
+      // empty read must not override updates the Android app is pushing.
+      if (!lastUpdateAt) setStatus(bridge || STATE_URL ? "waiting for game" : "manual", false);
+      return;
+    }
+    if (raw === lastRaw) return;
+    let s;
+    try { s = JSON.parse(raw); } catch { return; }      // half-written file; next read gets it
+    if (s.error) { setStatus(s.error, false); return; }
+    lastRaw = raw;
+    lastState = s;
+    lastUpdateAt = Date.now();
+    lastReason = s.reason || "";
+    apply(s);
+  }
+
   async function poll() {
     if (!enabled) return;
     let raw = "";
     try { raw = await readRaw(); } catch { raw = ""; }
-    if (!raw) { setStatus(bridge || STATE_URL ? "waiting for game" : "manual", false); return; }
-    if (raw === lastRaw) return;
-    let s;
-    try { s = JSON.parse(raw); } catch { return; }      // half-written file
-    if (s.error) { setStatus(s.error, false); return; }
-    lastRaw = raw;
-    lastState = s;
-    apply(s);
+    ingest(raw);
   }
+
+  // Called by the Android app whenever the state file changes on disk.
+  function push(raw) { try { ingest(raw); } catch (e) { console.error(e); } }
 
   /* ------------------------------ version -------------------------------- */
   // "v0.1.5" from the Android app; plus "Hades Live modded v0.1.5" once the
@@ -78,11 +96,26 @@ const Live = (() => {
   }
 
   /* ------------------------------ applying ------------------------------- */
+  // Signature of what's on screen, so updates that change nothing visible
+  // (room cleared, money) don't redraw and knock an open popup closed.
+  let shownSig = "";
+
   function apply(s) {
     if (s.mod && s.mod !== modVersion) { modVersion = s.mod; renderVersion(); }
     if (!s.inRun) {
-      setStatus("not in a run", true);
+      // In the House (or before a save loads): last run's boons are history.
+      setStatus("in the House", true);
       renderOffer(null);
+      if (state.selected.size || Object.values(state.daedala).some(d => d.size)) {
+        state.selected = new Set();
+        state.bonus = {};
+        state.daedala = Object.fromEntries(Object.keys(state.daedala).map(w => [w, new Set()]));
+        syncDaedalaLane();
+        refresh();
+      }
+      shownSig = "";
+      unmatched = new Map();
+      renderUnmatched();
       return;
     }
     setStatus("live", true);
@@ -118,11 +151,16 @@ const Live = (() => {
       }
     }
 
-    state.selected = sel;
-    state.bonus = bonus;
-    state.daedala = dae;
-    syncDaedalaLane();
-    refresh();
+    const sig = JSON.stringify([state.weapon, [...sel].sort(), bonus,
+      Object.entries(dae).map(([w, set]) => [w, [...set].sort()])]);
+    if (sig !== shownSig) {
+      shownSig = sig;
+      state.selected = sel;
+      state.bonus = bonus;
+      state.daedala = dae;
+      syncDaedalaLane();
+      refresh();
+    }
     renderOffer(s.offer);
     renderUnmatched();
   }
@@ -148,16 +186,65 @@ const Live = (() => {
   const nameOf = id => (BOON_BY_ID[id] || DUO_BY_ID[id] || DAEDALUS_BY_ID[id] || { name: id }).name;
   const iconOf = id => (BOON_BY_ID[id] || DUO_BY_ID[id] || DAEDALUS_BY_ID[id] || {}).icon;
 
+  // Short text for any id: a boon's description, a Duo's effect, a hammer's description.
+  const descOf = id => {
+    if (BOON_BY_ID[id]) return BOON_BY_ID[id].desc || "";
+    if (DUO_BY_ID[id]) return DUO_BY_ID[id].effect || "";
+    if (DAEDALUS_BY_ID[id]) return DAEDALUS_BY_ID[id].desc || "";
+    return "";
+  };
+
+  // Tap anything with an id to see what it does: boons get the Oracle's full
+  // popup (rarity, level, damage, Duos); Duos and hammers get the info popup.
+  function showDetails(id, anchorEl) {
+    if (BOON_BY_ID[id]) { openPop(id, anchorEl); return; }
+    showInfo(id);
+  }
+
+  function showInfo(id) {
+    const pop = $("#infoPop");
+    const duo = DUO_BY_ID[id], hammer = DAEDALUS_BY_ID[id];
+    if (!pop || !(duo || hammer)) return;
+    $("#infoIcon").src = iconSrc(iconOf(id));
+    $("#infoName").textContent = nameOf(id);
+    $("#infoSub").textContent = duo
+      ? "Duo · " + duo.gods.map(g => (GOD_BY_ID[g] || { name: g }).name).join(" + ")
+      : "Daedalus Hammer · " + (WEAPON_BY_ID[hammer.weapon] || { name: hammer.weapon }).name;
+    $("#infoDesc").textContent = descOf(id);
+    const note = $("#infoNote");
+    note.textContent = duo && duo.note ? duo.note : "";
+    note.hidden = !(duo && duo.note);
+    const req = $("#infoReq");
+    req.innerHTML = "";
+    if (duo) {
+      req.appendChild(el("p", "info-req-h", "Needs one from each:"));
+      for (const group of duo.req) {
+        const have = group.some(b => state.selected.has(b));
+        const row = el("div", "info-req-row" + (have ? " have" : ""));
+        row.innerHTML = `<span class="info-req-mark">${have ? "✓" : "○"}</span>` +
+          `<span>${group.map(b => state.selected.has(b) ? `<b>${nameOf(b)}</b>` : nameOf(b)).join(" / ")}</span>`;
+        req.appendChild(row);
+      }
+    }
+    if (pop.matches(":popover-open")) pop.hidePopover();
+    pop.showPopover();
+  }
+
+  let shownOfferSig = "";
   function renderOffer(offer) {
     const box = $("#offerSection");
     const list = $("#offerList");
-    list.innerHTML = "";
     const opts = (offer && offer.options) || [];
+    // Same offer, same boons: leave the cards alone (keeps a popup anchored).
+    const sig = JSON.stringify([opts, [...state.selected].sort()]);
+    if (sig === shownOfferSig) return;
+    shownOfferSig = sig;
+    list.innerHTML = "";
     box.hidden = opts.length === 0;
     if (!opts.length) return;
 
     const sel = state.selected;
-    for (const o of opts) {
+    opts.forEach((o, i) => {
       const id = resolve(o.name);
       const card = el("div", "offer-card");
       const rarity = (o.rarity || "").toLowerCase();
@@ -174,6 +261,17 @@ const Live = (() => {
       head += `</div></div>`;
       card.innerHTML = head;
 
+      if (id && descOf(id)) card.appendChild(el("p", "offer-desc", descOf(id)));
+
+      if (id) {
+        card.classList.add("tappable");
+        card.style.anchorName = "--pop-offer-" + i;
+        card.addEventListener("click", ev => {
+          if (ev.target.closest(".tree-row")) return;   // rows open their own Duo
+          showDetails(id, card);
+        });
+      }
+
       if (!id) {
         card.appendChild(el("p", "offer-empty", "Not matched yet. Pair it under Unmatched below."));
       } else if (DUO_BY_ID[id]) {
@@ -183,22 +281,20 @@ const Live = (() => {
         if (!completes.length && !opens.length) {
           card.appendChild(el("p", "offer-empty", "No new Duos from this pick."));
         }
-        for (const d of completes) {
-          const row = el("div", "tree-row tree-complete");
-          row.innerHTML = `<img src="${iconSrc(d.icon)}" alt=""><span>Completes <b>${d.name}</b></span>`;
+        const addRow = (cls, duo, html) => {
+          const row = el("div", "tree-row tappable " + cls);
+          row.innerHTML = `<img src="${iconSrc(duo.icon)}" alt="">` + html;
+          row.addEventListener("click", () => showInfo(duo.id));
           card.appendChild(row);
-        }
+        };
+        for (const d of completes) addRow("tree-complete", d, `<span>Completes <b>${d.name}</b><small>${d.effect}</small></span>`);
         for (const { duo, needs } of opens) {
-          const row = el("div", "tree-row tree-open");
           const need = needs.map(g => g.map(nameOf).join(" / ")).join("  +  ");
-          row.innerHTML =
-            `<img src="${iconSrc(duo.icon)}" alt="">` +
-            `<span>Opens <b>${duo.name}</b><small>then needs: ${need}</small></span>`;
-          card.appendChild(row);
+          addRow("tree-open", duo, `<span>Opens <b>${duo.name}</b><small>then needs: ${need}</small></span>`);
         }
       }
       list.appendChild(card);
-    }
+    });
   }
 
   /* ----------------------------- unmatched ------------------------------- */
@@ -237,11 +333,25 @@ const Live = (() => {
   }
 
   /* ------------------------------ status --------------------------------- */
-  function setStatus(text, ok) {
+  // "● live · 4s · AddTrait": how long since the game last sent something,
+  // and why. If this keeps counting up while you play, the game isn't sending;
+  // if it resets but the screen doesn't change, the app isn't applying it.
+  let statusText = "", statusOk = false;
+  function ago(ms) {
+    const s = Math.round(ms / 1000);
+    return s < 60 ? s + "s" : s < 3600 ? Math.round(s / 60) + "m" : Math.round(s / 3600) + "h";
+  }
+  function renderStatus() {
     const pill = $("#livePill");
     if (!pill) return;
-    pill.textContent = enabled ? "● " + text : "❚❚ paused";
-    pill.classList.toggle("ok", enabled && ok);
+    let t = enabled ? "● " + statusText : "❚❚ paused";
+    if (enabled && lastUpdateAt) t += " · " + ago(Date.now() - lastUpdateAt) + (lastReason ? " · " + lastReason : "");
+    pill.textContent = t;
+    pill.classList.toggle("ok", enabled && statusOk);
+  }
+  function setStatus(text, ok) {
+    statusText = text; statusOk = ok;
+    renderStatus();
   }
 
   /* ------------------------------- demo ---------------------------------- */
@@ -283,11 +393,13 @@ const Live = (() => {
         if (p) { bridge.setStatePath(p); lastRaw = ""; poll(); }
       });
     }
+    document.body.classList.add("live-mode");
     poll();
     setInterval(poll, POLL_MS);
+    setInterval(renderStatus, 1000);
   }
 
-  return { init, duoTree };
+  return { init, duoTree, push, showInfo };
 })();
 
 document.addEventListener("DOMContentLoaded", () => setTimeout(Live.init, 0));

@@ -7,6 +7,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
@@ -17,6 +19,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import org.json.JSONObject;
 
 /** Full-screen WebView running the Hades Companion web app, with a bridge
  *  that reads the HadesLive mod's state.json from shared storage. */
@@ -35,6 +38,21 @@ public class MainActivity extends Activity {
     private WebView web;
     private SharedPreferences prefs;
 
+    // Native watcher: checks the state file twice a second and pushes any
+    // change straight into the page, so updates don't depend on the page's
+    // own timers (which Android can slow down for a window that isn't focused).
+    private static final long WATCH_MS = 500;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private String watchedPath = "";
+    private long watchedStamp = -1;
+    private boolean pageReady = false;
+    private final Runnable watcher = new Runnable() {
+        @Override public void run() {
+            try { checkForChange(); } catch (Exception ignored) { }
+            handler.postDelayed(this, WATCH_MS);
+        }
+    };
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -48,6 +66,12 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(true);
         web.setBackgroundColor(0xFF0A0506);
         web.addJavascriptInterface(new Bridge(), "HadesBridge");
+        web.setWebViewClient(new android.webkit.WebViewClient() {
+            @Override public void onPageFinished(WebView view, String url) {
+                pageReady = true;
+                watchedStamp = -1;          // push the current state once
+            }
+        });
         setContentView(web);
         web.loadUrl("file:///android_asset/www/index.html");
 
@@ -68,15 +92,60 @@ public class MainActivity extends Activity {
         }
     }
 
+    // A path set in the app wins; otherwise the most recently written of the
+    // default locations (an old file elsewhere can't hide the live one).
     private File resolveStateFile() {
         String custom = prefs.getString(KEY_PATH, "");
         if (!custom.isEmpty()) return new File(custom);
         File root = Environment.getExternalStorageDirectory();
+        File newest = null;
         for (String rel : DEFAULT_PATHS) {
             File f = new File(root, rel);
-            if (f.exists()) return f;
+            if (f.exists() && (newest == null || f.lastModified() > newest.lastModified())) newest = f;
         }
-        return new File(root, DEFAULT_PATHS[0]);
+        return newest != null ? newest : new File(root, DEFAULT_PATHS[0]);
+    }
+
+    private static String readFile(File f) throws IOException {
+        try (FileInputStream in = new FileInputStream(f)) {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private void checkForChange() {
+        if (!pageReady) return;
+        File f = resolveStateFile();
+        if (!f.exists()) return;
+        long stamp = f.lastModified() * 31 + f.length();
+        String path = f.getAbsolutePath();
+        if (stamp == watchedStamp && path.equals(watchedPath)) return;
+        String raw;
+        try { raw = readFile(f); } catch (IOException | SecurityException e) { return; }
+        watchedStamp = stamp;
+        watchedPath = path;
+        String js = "typeof Live !== 'undefined' && Live.push(" + JSONObject.quote(raw) + ")";
+        web.evaluateJavascript(js, null);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (web != null) { web.onResume(); web.resumeTimers(); }
+        handler.removeCallbacks(watcher);
+        handler.post(watcher);
+    }
+
+    // Deliberately keep watching in onPause: on a dual-screen device this
+    // window is often "paused" while the game has focus on the other screen.
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacks(watcher);
+        super.onDestroy();
     }
 
     @Override
@@ -91,12 +160,8 @@ public class MainActivity extends Activity {
         public String readState() {
             File f = resolveStateFile();
             if (!f.exists()) return "";
-            try (FileInputStream in = new FileInputStream(f)) {
-                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-                byte[] buf = new byte[8192];
-                int n;
-                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                return new String(out.toByteArray(), StandardCharsets.UTF_8);
+            try {
+                return readFile(f);
             } catch (IOException | SecurityException e) {
                 return "{\"error\":\"can't read " + f.getPath().replace("\"", "'") + " (allow All files access)\"}";
             }

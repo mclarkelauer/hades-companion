@@ -100,6 +100,21 @@
   </div>
 
   <!-- ===================== BOON POPOVER ===================== -->
+  <!-- Duo / hammer details (live mode) -->
+  <div id="infoPop" popover class="boon-pop info-pop">
+    <button class="pop-close" type="button" aria-label="Close" onclick="this.parentElement.hidePopover()">×</button>
+    <div class="info-head">
+      <img id="infoIcon" class="pop-icon" alt="" />
+      <div>
+        <h2 id="infoName"></h2>
+        <p id="infoSub" class="info-sub"></p>
+      </div>
+    </div>
+    <p id="infoDesc" class="pop-desc"></p>
+    <p id="infoNote" class="info-note" hidden></p>
+    <div id="infoReq" class="info-req"></div>
+  </div>
+
   <div id="boonPop" popover class="boon-pop">
     <button class="pop-close" id="popClose" type="button" aria-label="Close">×</button>
     <div class="pop-head">

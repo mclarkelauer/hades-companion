@@ -882,3 +882,27 @@ body.picker-open { overflow: hidden; }
 .brand-text { display: block; }
 .brand-text h1 { display: none; }
 @media (min-width: 900px) { .brand-text h1 { display: block; } }
+
+/* ===================== Hades Companion: details on tap ===================== */
+.offer-desc { margin: 0; font-size: 12px; line-height: 1.35; color: var(--ink); opacity: .85; }
+.tappable { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.offer-card.tappable:active, .tree-row.tappable:active { filter: brightness(1.25); }
+.tree-row.tappable { border-radius: 6px; padding: 2px 4px; margin: 0 -4px; }
+
+.info-pop { padding: 14px 16px 16px; }
+.info-head { display: flex; gap: 12px; align-items: center; padding-right: 28px; }
+.info-head h2 { margin: 0; font-size: 18px; color: var(--gold); }
+.info-sub { margin: 2px 0 0; font-size: 12px; color: var(--ink-dim); }
+.info-pop .pop-desc { margin: 12px 0 0; }
+.info-note { margin: 8px 0 0; font-size: 12px; color: var(--ink-dim); font-style: italic; }
+.info-req { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-dim); }
+.info-req-h { margin: 0 0 2px; text-transform: uppercase; letter-spacing: .06em; font-size: 11px; }
+.info-req-row { display: flex; gap: 6px; }
+.info-req-row.have { color: var(--ink); }
+.info-req-row b { color: var(--gold-2); }
+.info-req-mark { width: 1em; flex: none; }
+
+/* In live mode the game decides your boons: hide the manual add/remove controls. */
+.live-mode .chip-x,
+.live-mode #btnNewBoon,
+.live-mode #popSelect { display: none; }
