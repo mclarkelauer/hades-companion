@@ -20,6 +20,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # Mod tests: Lua 5.2 (Hades' version) with the real ModUtil 2.10.1.
+      # A failing test stops the release.
+      - name: Test mod
+        run: |
+          pip install lupa
+          git clone --depth 1 --branch 2.10.1 https://github.com/SGG-Modding/ModUtil /tmp/modutil
+          MODUTIL_SRC=/tmp/modutil/src python3 mod/tests/test_mod.py
+
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -56,7 +64,7 @@ jobs:
         env:
           MODUTIL_TAG: "2.10.1"
         run: |
-          git clone --depth 1 --branch "$MODUTIL_TAG" https://github.com/SGG-Modding/ModUtil /tmp/modutil
+          [ -d /tmp/modutil ] || git clone --depth 1 --branch "$MODUTIL_TAG" https://github.com/SGG-Modding/ModUtil /tmp/modutil
           mkdir -p bundle/ModUtil
           cp /tmp/modutil/src/* bundle/ModUtil/
           cp /tmp/modutil/LICENSE bundle/ModUtil/LICENSE.txt

@@ -2,12 +2,25 @@
   HadesLive: writes the current run state to a JSON file so a companion
   app (e.g. on the AYN Thor's bottom screen) can show it live.
 
-  Requires ModUtil. Install into Hades/Content/Mods/HadesLive and run modimporter.
+  Requires ModUtil 2.x (Hades 1 build). Install into Hades/Content/Mods/HadesLive
+  and run modimporter (--game Hades under GameNative).
+
+  Ground rules, learned the hard way:
+  - Never let anything here raise an error into game code: every hook body
+    runs inside pcall, and the game function always runs exactly once.
+  - Hades' Lua may lack `os`, and the 64-bit build lacks `io`; check, don't assume.
+  - ModUtil 2.10.1 replaces table.concat with a broken version; use the original.
+  - Only copy plain values (strings, numbers, booleans) out of game tables.
 ]]
 
+-- print may not exist in every Lua environment; never let logging fail.
+local function log(msg)
+  if type(print) == "function" then pcall(print, "HadesLive: " .. tostring(msg)) end
+end
+
 -- Without ModUtil this mod does nothing, rather than breaking the game.
-if type(ModUtil) ~= "table" or not (ModUtil.Mod and ModUtil.Path) then
-  print("HadesLive: ModUtil not found - install ModUtil in Content/Mods/ModUtil. HadesLive is disabled.")
+if type(ModUtil) ~= "table" or type(ModUtil.Mod) ~= "table" or ModUtil.Path == nil then
+  log("ModUtil not found - install ModUtil in Content/Mods/ModUtil. HadesLive is disabled.")
   return
 end
 
@@ -20,8 +33,8 @@ HadesLive.Label = "Hades Live modded " .. HadesLive.Version
 HadesLive.Config = {
   Enabled = true,
   -- Where to write. Must be a drive mapped to Android shared storage
-  -- (in GameNative/Winlator, D: usually points at a shared folder).
-  -- Try these in order; the first one that opens for writing wins.
+  -- (in GameNative/Winlator, D: usually points at the Download folder).
+  -- Tried in order; the first one that opens for writing wins.
   OutputPaths = {
     "D:/HadesLive/state.json",
     "D:/state.json",
@@ -29,19 +42,22 @@ HadesLive.Config = {
     "Z:/sdcard/Download/state.json",
     "Z:/storage/emulated/0/Download/state.json",
   },
-  -- Also print each update to the game log/stdout (useful for debugging,
-  -- and lets StyxScribe pick it up if direct file writes are blocked).
+  -- Also print each update to the game log/stdout (debugging, or for
+  -- StyxScribe to pick up when direct file writes are blocked).
   PrintToLog = false,
 }
 
--- ---------- tiny JSON encoder ----------
--- ModUtil 2.10.1 replaces table.concat with a version that breaks after its
--- first call ("bad argument #1 to 'rawset'"); it keeps the original as
--- table.rawconcat, so use that when present.
+-- Originals of library functions ModUtil may have replaced.
 local concat = table.rawconcat or table.concat
+local unpack = table.rawunpack or table.unpack or unpack
+local pack = table.pack or function(...) return { n = select("#", ...), ... } end
+
+-- ---------- tiny JSON encoder ----------
 local function esc(s)
   s = tostring(s)
-  s = s:gsub('\\', '\\\\'):gsub('"', '\\"'):gsub('\n', '\\n'):gsub('\r', '\\r'):gsub('\t', '\\t')
+  s = s:gsub('\\', '\\\\'):gsub('"', '\\"')
+  -- every control character, not just \n \r \t, must be escaped in JSON
+  s = s:gsub("%c", function(c) return string.format("\\u%04x", c:byte()) end)
   return s
 end
 
@@ -55,7 +71,10 @@ local function isArray(t)
   return true
 end
 
-local function encode(v)
+local MAX_DEPTH = 8
+local function encode(v, depth)
+  depth = depth or 0
+  if depth > MAX_DEPTH then return "null" end
   local tv = type(v)
   if tv == "nil" then return "null"
   elseif tv == "boolean" then return v and "true" or "false"
@@ -66,11 +85,11 @@ local function encode(v)
   elseif tv == "table" then
     local parts = {}
     if isArray(v) then
-      for i = 1, #v do parts[#parts + 1] = encode(v[i]) end
+      for i = 1, #v do parts[#parts + 1] = encode(v[i], depth + 1) end
       return "[" .. concat(parts, ",") .. "]"
     end
     for k, val in pairs(v) do
-      parts[#parts + 1] = '"' .. esc(k) .. '":' .. encode(val)
+      parts[#parts + 1] = '"' .. esc(k) .. '":' .. encode(val, depth + 1)
     end
     return "{" .. concat(parts, ",") .. "}"
   end
@@ -78,6 +97,19 @@ local function encode(v)
 end
 
 -- ---------- state collection ----------
+-- Only plain values leave game tables (a game table could be huge or cyclic).
+local function plain(v)
+  local t = type(v)
+  if t == "string" or t == "number" or t == "boolean" then return v end
+  return nil
+end
+
+local function safe(f)
+  local ok, res = pcall(f)
+  if ok then return plain(res) end
+  return nil
+end
+
 -- Hades may not expose the os library; a timestamp is optional.
 local function now()
   if type(os) == "table" and type(os.time) == "function" then
@@ -88,33 +120,30 @@ local function now()
 end
 local seq = 0
 
-local function safe(f, default)
-  local ok, res = pcall(f)
-  if ok and res ~= nil then return res end
-  return default
+-- Rooms in the House of Hades, where CurrentRun isn't a live escape attempt.
+local function inHouse(roomName)
+  if type(roomName) ~= "string" then return false end
+  return roomName:find("^DeathArea") ~= nil or roomName == "RoomPreRun"
 end
 
 local function collectTraits(hero)
   -- In Hades 1, each Pom level adds another copy of the trait, so
-  -- level = number of copies.
+  -- level = number of copies (StackNum used instead if a trait has it).
   local byName, order = {}, {}
-  for _, trait in ipairs(hero.Traits or {}) do
-    local name = trait.Name
+  local traits = type(hero.Traits) == "table" and hero.Traits or {}
+  for _, trait in ipairs(traits) do
+    local name = type(trait) == "table" and plain(trait.Name) or nil
     if name then
       local entry = byName[name]
       if not entry then
-        entry = {
-          name = name,
-          level = 0,
-          rarity = trait.Rarity,
-          slot = trait.Slot,
-          god = trait.God,
-        }
+        entry = { name = name, level = 0 }
         byName[name] = entry
         order[#order + 1] = entry
       end
       entry.level = entry.level + 1
-      if trait.Rarity then entry.rarity = trait.Rarity end
+      entry.rarity = plain(trait.Rarity) or entry.rarity
+      local stack = plain(trait.StackNum)
+      if type(stack) == "number" and stack > entry.level then entry.level = stack end
     end
   end
   return order
@@ -122,28 +151,28 @@ end
 
 function HadesLive.Snapshot(reason)
   local run = CurrentRun
-  if not run or not run.Hero then
-    return { inRun = false, reason = reason, time = now(), seq = seq, mod = HadesLive.Version }
+  local base = { reason = reason, time = now(), seq = seq, mod = HadesLive.Version }
+  if type(run) ~= "table" or type(run.Hero) ~= "table" then
+    base.inRun = false
+    return base
   end
   local hero = run.Hero
-  local room = run.CurrentRoom or {}
-  return {
-    inRun = true,
-    mod = HadesLive.Version,
-    reason = reason,
-    time = now(),
-    seq = seq,
-    health = safe(function() return hero.Health end),
-    maxHealth = safe(function() return hero.MaxHealth end),
-    money = safe(function() return run.Money end),
-    depth = safe(function() return run.RunDepthCache end),
-    room = room.Name,
-    biome = safe(function() return run.CurrentRoom.RoomSetName end),
-    weapon = safe(function() return GetEquippedWeapon() end),
-    deathDefianceLeft = safe(function() return hero.LastStands and #hero.LastStands end),
-    traits = collectTraits(hero),
-    offer = HadesLive.Offer,
-  }
+  local room = type(run.CurrentRoom) == "table" and run.CurrentRoom or {}
+  local roomName = plain(room.Name)
+  base.inRun = not inHouse(roomName)
+  base.room = roomName
+  base.biome = plain(room.RoomSetName)
+  base.health = safe(function() return hero.Health end)
+  base.maxHealth = safe(function() return hero.MaxHealth end)
+  base.money = safe(function() return run.Money end)
+  base.depth = safe(function() return run.RunDepthCache end)
+  base.weapon = safe(function() return GetEquippedWeapon() end)
+  base.deathDefianceLeft = safe(function()
+    return type(hero.LastStands) == "table" and #hero.LastStands or nil
+  end)
+  base.traits = collectTraits(hero)
+  base.offer = base.inRun and HadesLive.Offer or nil
+  return base
 end
 
 -- Last outcome, shown in the in-game notice: the path written, or why not.
@@ -154,19 +183,23 @@ local function writeFile(json)
   for _, path in ipairs(HadesLive.Config.OutputPaths) do
     local ok, f, err = pcall(io.open, path, "w")
     if ok and f then
-      f:write(json)
-      f:close()
-      HadesLive.WriteStatus = "writing to " .. path
-      return path
+      local wok, werr = pcall(function() f:write(json) end)
+      pcall(function() f:close() end)
+      if wok then
+        HadesLive.WriteStatus = "writing to " .. path
+        return path
+      end
+      lastErr = werr
+    else
+      lastErr = ok and err or f
     end
-    lastErr = ok and err or f
   end
   HadesLive.WriteStatus = "no writable path (" .. tostring(lastErr) .. ")"
   return nil
 end
 
 local warned = false
-function HadesLive.Publish(reason)
+local function publish(reason)
   if not HadesLive.Config.Enabled then return end
   seq = seq + 1
   local ok, json = pcall(function() return encode(HadesLive.Snapshot(reason)) end)
@@ -174,127 +207,133 @@ function HadesLive.Publish(reason)
     HadesLive.WriteStatus = "couldn't build state: " .. tostring(json)
     return
   end
-
   local wrote = nil
-  if io and io.open then
+  if type(io) == "table" and type(io.open) == "function" then
     wrote = writeFile(json)
   else
     HadesLive.WriteStatus = "file writing unavailable (no Lua io)"
   end
   if not wrote and not warned then
     warned = true
-    print("HadesLive: could not write state file (io unavailable or path not writable)")
+    log("could not write state file: " .. HadesLive.WriteStatus)
   end
   if HadesLive.Config.PrintToLog or not wrote then
-    print("HadesLive: State: " .. json)
+    log("State: " .. json)
   end
+end
+
+-- Public entry point; never raises.
+function HadesLive.Publish(reason)
+  local ok, err = pcall(publish, reason)
+  if not ok then HadesLive.WriteStatus = "publish failed: " .. tostring(err) end
 end
 
 -- ---------- current offer (boon choice menu) ----------
 HadesLive.Offer = nil
 
 local function collectOffer(lootData)
-  if not lootData then return nil end
+  if type(lootData) ~= "table" then return nil end
   local options = {}
-  for _, opt in ipairs(lootData.UpgradeOptions or {}) do
-    options[#options + 1] = {
-      name = opt.ItemName,
-      rarity = opt.Rarity,
-      type = opt.Type,                   -- "Trait", "Consumable", "TransformingTrait" (Chaos)
-      replaces = opt.TraitToReplace,     -- set when the offer would swap an existing boon
-      secondary = opt.SecondaryItemName, -- Chaos curse half
-    }
+  local list = type(lootData.UpgradeOptions) == "table" and lootData.UpgradeOptions or {}
+  for _, opt in ipairs(list) do
+    if type(opt) == "table" then
+      options[#options + 1] = {
+        name = plain(opt.ItemName),
+        rarity = plain(opt.Rarity),
+        type = plain(opt.Type),                   -- "Trait", "Consumable", "TransformingTrait" (Chaos)
+        replaces = plain(opt.TraitToReplace),     -- set when the offer would swap an existing boon
+        secondary = plain(opt.SecondaryItemName), -- Chaos curse half
+      }
+    end
   end
-  return {
-    source = lootData.Name,              -- e.g. "ZeusUpgrade", "WeaponUpgrade" (Daedalus)
-    god = lootData.GodLoot and lootData.Name or nil,
-    options = options,
-  }
+  return { source = plain(lootData.Name), options = options }
 end
 
 -- ---------- "mod loaded" notice ----------
--- Shown once per game session, on the first room you enter, using ModUtil's
--- on-screen print helpers (whichever one this ModUtil version has).
+-- Shown once per game session, on the first room you enter.
 local announced = false
 -- Can Lua write a file at all? Tries the game's own working folder, which
 -- separates "no file access" from "the D: path is wrong".
 local function ioProbe()
-  if not (io and io.open) then return "no Lua io" end
+  if not (type(io) == "table" and type(io.open) == "function") then return "no Lua io" end
   local ok, f = pcall(io.open, "HadesLive_probe.txt", "w")
-  if ok and f then f:write("ok"); f:close(); return "io works" end
+  if ok and f then
+    pcall(function() f:write("ok"); f:close() end)
+    return "io works"
+  end
   return "io present but can't write"
 end
 
 function HadesLive.Announce()
   if announced then return end
   announced = true
-  local h = ModUtil and ModUtil.Hades
-  if not h then return end
+  local h = ModUtil.Hades
+  if type(h) ~= "table" then return end
   local lines = { HadesLive.Label, HadesLive.WriteStatus .. " | " .. ioProbe() }
   for _, line in ipairs(lines) do
-    if not (h.PrintStack and pcall(h.PrintStack, line, 12)) and h.PrintDisplay then
-      pcall(h.PrintDisplay, line, 12)
-    end
+    local shown = h.PrintStack ~= nil and pcall(h.PrintStack, line, 12)
+    if not shown and h.PrintDisplay ~= nil then pcall(h.PrintDisplay, line, 12) end
   end
 end
 
 -- ---------- hooks ----------
--- Only wraps game functions that exist; a wrong name is skipped, never fatal.
-local function hook(name, fn)
+-- Wraps a game function so `before`/`after` run around it. The game function
+-- always runs exactly once with all its arguments and returns all its results;
+-- our code runs in pcall so it can never break the game. Missing game
+-- functions are skipped (logged), never fatal.
+local function hook(name, before, after)
   if type(_G[name]) ~= "function" then
-    print("HadesLive: skipping hook, game function not found: " .. name)
+    log("skipping hook, game function not found: " .. name)
     return
   end
-  local ok, err = pcall(ModUtil.Path.Wrap, name, fn, HadesLive)
-  if not ok then print("HadesLive: could not hook " .. name .. ": " .. tostring(err)) end
+  local ok, err = pcall(ModUtil.Path.Wrap, name, function(base, ...)
+    if before then pcall(before, ...) end
+    local results = pack(base(...))
+    if after then pcall(after, ...) end
+    return unpack(results, 1, results.n)
+  end, HadesLive)
+  if not ok then log("could not hook " .. name .. ": " .. tostring(err)) end
 end
 
--- Boon / hammer / Chaos choice menu opens: publish what is on offer
-hook("OpenUpgradeChoiceMenu", function(base, lootData, ...)
-  HadesLive.Offer = safe(function() return collectOffer(lootData) end)
+-- Boon / hammer / Chaos choice menu opens: publish what is on offer.
+-- (The menu call may block until the choice is made, so publish before it.)
+hook("OpenUpgradeChoiceMenu", function(lootData)
+  HadesLive.Offer = collectOffer(lootData)
   HadesLive.Publish("OfferOpened")
-  return base(lootData, ...)
 end)
 
 -- Menu closed (picked or rerolled away): clear the offer
-hook("CloseUpgradeChoiceScreen", function(base, ...)
-  local r = base(...)
+hook("CloseUpgradeChoiceScreen", nil, function()
   HadesLive.Offer = nil
   HadesLive.Publish("OfferClosed")
-  return r
 end)
 
--- Entering a room
-hook("StartRoom", function(base, currentRun, currentRoom)
-  local r = base(currentRun, currentRoom)
+-- Entering a room: publish on entry (StartRoom may run on for a while),
+-- clearing any offer left over if the close hook didn't fire.
+hook("StartRoom", function()
+  HadesLive.Offer = nil
   HadesLive.Publish("StartRoom")
-  pcall(HadesLive.Announce)
-  return r
+end, function()
+  HadesLive.Announce()   -- after setup, so the on-screen print has a HUD
 end)
 
--- Gaining a boon / hammer / Pom / keepsake
-hook("AddTraitToHero", function(base, args)
-  local r = base(args)
+-- Gaining a boon / hammer / Pom / keepsake (picking from a menu also clears it)
+hook("AddTraitToHero", nil, function()
+  HadesLive.Offer = nil
   HadesLive.Publish("AddTrait")
-  return r
 end)
 
--- Losing a boon (Chaos curses ending, selling at Purging Pool)
-hook("RemoveTrait", function(base, ...)
-  local r = base(...)
+-- Losing a boon (Chaos curses ending, Purging Pool)
+hook("RemoveTrait", nil, function()
   HadesLive.Publish("RemoveTrait")
-  return r
 end)
 
 -- Room cleared (health/money after fights)
-hook("DoUnlockRoomExits", function(base, ...)
-  local r = base(...)
+hook("DoUnlockRoomExits", nil, function()
   HadesLive.Publish("RoomCleared")
-  return r
 end)
 
 -- Death
-hook("KillHero", function(base, ...)
+hook("KillHero", function()
   HadesLive.Publish("Death")
-  return base(...)
 end)

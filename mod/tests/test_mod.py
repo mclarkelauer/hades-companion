@@ -1,0 +1,122 @@
+import json, os, glob
+from lupa.lua52 import LuaRuntime
+
+# Run: MODUTIL_SRC=/path/to/ModUtil/src python3 mod/tests/test_mod.py
+# Needs `pip install lupa` (provides Lua 5.2, the version Hades uses).
+import sys, tempfile
+HERE = os.path.dirname(os.path.abspath(__file__))
+MOD = open(os.path.join(HERE, '..', 'HadesLive', 'HadesLive.lua')).read()
+MU = os.environ.get('MODUTIL_SRC', os.path.join(HERE, 'ModUtil', 'src')).rstrip('/') + '/'
+OUT = os.path.join(tempfile.mkdtemp(), 'state.json')
+results = []
+def check(name, cond, detail=""):
+    results.append((name, bool(cond), detail)); 
+
+def game(load_modutil=True, with_print=True):
+    L = LuaRuntime()
+    assert L.eval("_VERSION") == "Lua 5.2", L.eval("_VERSION")
+    L.execute("printed = {}; logs = {}")
+    if not with_print: L.execute("print = nil")
+    else: L.execute("local c = table.concat; print = function(...) logs[#logs+1] = c({...}, ' ') end")
+    L.execute("OnAnyLoad = function() end; OnPreThingCreation = function() end; ModUtil_GameStubs = true")
+    if load_modutil:
+        for f in ["ModUtil.lua","ModUtil.Extra.lua","ModUtil.Main.lua","ModUtil.Compat.lua"]:
+            try: L.eval("load")(open(MU+f).read(), f)()
+            except Exception as e: L.execute("modutil_err = (modutil_err or '') .. ...", str(e)[:150])
+        # ModUtil.Hades needs the real game; stub just the print helper.
+        L.execute("ModUtil.Hades = ModUtil.Hades or {}; ModUtil.Hades.PrintStack = function(t) printed[#printed+1] = t end")
+    # fake game functions with multiple args/returns
+    L.execute(r'''
+      calls = {}
+      function StartRoom(run, room, extra) calls.start = (calls.start or 0) + 1; calls.startExtra = extra; return "r1", "r2" end
+      function AddTraitToHero(args, extra) calls.add = extra; return "added" end
+      function OpenUpgradeChoiceMenu(loot) calls.open = (calls.open or 0) + 1 end
+      function CloseUpgradeChoiceScreen(screen, button) calls.close = button end
+      function KillHero(victim, args) calls.kill = args end
+      function GetEquippedWeapon() return "SpearWeapon" end
+    ''')
+    return L
+
+def run_mod(L):
+    L.eval("load")(MOD, "HadesLive.lua")()
+    L.execute('HadesLive.Config.OutputPaths = {"/nonexistent/x.json", "%s"}' % OUT)
+
+def read_state():
+    return json.load(open(OUT))
+
+# 1. real ModUtil loaded; args + multiple returns preserved; file written
+if os.path.exists(OUT): os.remove(OUT)
+L = game(); run_mod(L)
+check("real ModUtil files loaded", L.eval("modutil_err") is None, str(L.eval("modutil_err")))
+check("ModUtil table.concat is the broken one", L.eval("table.concat ~= table.rawconcat"))
+L.execute(r'''
+  cyc = {}; cyc.self = cyc
+  CurrentRun = { Money = 42, RunDepthCache = 3,
+    CurrentRoom = { Name = "A_Combat01", RoomSetName = "Tartarus" },
+    Hero = { Health = 50.5, MaxHealth = 100, LastStands = {{},{}},
+      Traits = {
+        { Name = "ZeusWeaponTrait", Rarity = "Epic", God = cyc },
+        { Name = "ZeusWeaponTrait", Rarity = "Epic" },
+        { Name = "Weird\1\"Name", Rarity = "Rare" },
+        { Rarity = "Common" },
+        "not a table",
+      } } }
+  a, b = StartRoom(CurrentRun, CurrentRun.CurrentRoom, "x")
+''')
+check("StartRoom returns both values", (L.eval("a"), L.eval("b")) == ("r1", "r2"))
+check("StartRoom gets its 3rd arg", L.eval("calls.startExtra") == "x")
+s = read_state()
+check("valid JSON with control chars", any(t["name"] == 'Weird\x01"Name' for t in s["traits"]))
+check("Pom level from duplicates", [t["level"] for t in s["traits"] if t["name"] == "ZeusWeaponTrait"] == [2])
+check("cyclic game table ignored", "god" not in json.dumps(s))
+check("inRun true in Tartarus", s["inRun"] is True)
+check("weapon captured", s["weapon"] == "SpearWeapon")
+check("notice shown with write path", list(L.eval("printed").values())[1:2] == ["writing to %s | io works" % OUT], list(L.eval("printed").values()))
+
+# 2. offer opens, is written, then cleared by close and by AddTrait
+L.execute(r'''
+  OpenUpgradeChoiceMenu({ Name = "AthenaUpgrade", UpgradeOptions = {
+     { ItemName = "AthenaRushTrait", Rarity = "Rare", Type = "Trait" },
+     { ItemName = "AthenaWeaponTrait", Rarity = "Common", Type = "Trait", TraitToReplace = "ZeusWeaponTrait" } } })
+''')
+s = read_state()
+check("offer written", [o["name"] for o in s["offer"]["options"]] == ["AthenaRushTrait", "AthenaWeaponTrait"])
+check("offer 'replaces' kept", s["offer"]["options"][1].get("replaces") == "ZeusWeaponTrait")
+L.execute('r = AddTraitToHero({ TraitName = "AthenaRushTrait" }, "e")')
+check("AddTraitToHero return + extra arg", L.eval("r") == "added" and L.eval("calls.add") == "e")
+check("offer cleared after pick", "offer" not in read_state())
+L.execute('OpenUpgradeChoiceMenu({ Name = "X", UpgradeOptions = {{ ItemName = "A" }} }); CloseUpgradeChoiceScreen({}, "btn")')
+check("close hook passes args + clears offer", L.eval("calls.close") == "btn" and "offer" not in read_state())
+
+# 3. house rooms are not "in run"
+L.execute('CurrentRun.CurrentRoom = { Name = "DeathAreaBedroom" }; StartRoom(CurrentRun, CurrentRun.CurrentRoom)')
+check("House -> inRun false", read_state()["inRun"] is False)
+
+# 4. our code failing never breaks the game function
+L.execute('HadesLive.Config.OutputPaths = {}; io = { open = function() error("boom") end }')
+L.execute('ok_kill = pcall(KillHero, {}, "kargs")')
+check("game still runs when writing errors", L.eval("ok_kill") and L.eval("calls.kill") == "kargs")
+L.execute('CurrentRun = setmetatable({}, { __index = function() error("game table exploded") end })')
+L.execute('ok_start = pcall(StartRoom, nil, nil)')
+check("game still runs when game state errors", L.eval("ok_start"))
+check("error surfaced in status", "failed" in str(L.eval("HadesLive.WriteStatus")) or "couldn't" in str(L.eval("HadesLive.WriteStatus")) or "no writable" in str(L.eval("HadesLive.WriteStatus")), L.eval("HadesLive.WriteStatus"))
+
+# 5. no io, no os
+L = game(); L.execute("io = nil; os = nil"); run_mod(L)
+L.execute('CurrentRun = { CurrentRoom = { Name = "A" }, Hero = { Traits = {} } }; StartRoom(CurrentRun, CurrentRun.CurrentRoom)')
+check("no io -> status says so", list(L.eval("printed").values())[1:2] == ["file writing unavailable (no Lua io) | no Lua io"])
+
+# 6. no ModUtil and no print: mod quietly does nothing
+L = game(load_modutil=False, with_print=False)
+try: L.eval("load")(MOD)(); ok = True
+except Exception as e: ok = False
+check("no ModUtil + no print -> no error", ok and L.eval("HadesLive") is None)
+
+# 7. a hook target missing -> skipped
+L = game(); L.execute("RemoveTrait = nil; DoUnlockRoomExits = nil"); run_mod(L)
+check("missing hooks skipped and logged", sum("skipping hook" in v for v in L.eval("logs").values()) == 2)
+
+w = max(len(n) for n,_,_ in results)
+for n, ok, d in results: print(("PASS " if ok else "FAIL ") + n.ljust(w), "" if ok else d)
+print(f"{sum(o for _,o,_ in results)}/{len(results)} passed")
+sys.exit(0 if all(o for _,o,_ in results) else 1)
