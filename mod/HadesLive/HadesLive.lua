@@ -74,6 +74,16 @@ local function encode(v)
 end
 
 -- ---------- state collection ----------
+-- Hades may not expose the os library; a timestamp is optional.
+local function now()
+  if type(os) == "table" and type(os.time) == "function" then
+    local ok, t = pcall(os.time)
+    if ok then return t end
+  end
+  return nil
+end
+local seq = 0
+
 local function safe(f, default)
   local ok, res = pcall(f)
   if ok and res ~= nil then return res end
@@ -109,7 +119,7 @@ end
 function HadesLive.Snapshot(reason)
   local run = CurrentRun
   if not run or not run.Hero then
-    return { inRun = false, reason = reason, time = os.time(), mod = HadesLive.Version }
+    return { inRun = false, reason = reason, time = now(), seq = seq, mod = HadesLive.Version }
   end
   local hero = run.Hero
   local room = run.CurrentRoom or {}
@@ -117,7 +127,8 @@ function HadesLive.Snapshot(reason)
     inRun = true,
     mod = HadesLive.Version,
     reason = reason,
-    time = os.time(),
+    time = now(),
+    seq = seq,
     health = safe(function() return hero.Health end),
     maxHealth = safe(function() return hero.MaxHealth end),
     money = safe(function() return run.Money end),
@@ -153,8 +164,12 @@ end
 local warned = false
 function HadesLive.Publish(reason)
   if not HadesLive.Config.Enabled then return end
+  seq = seq + 1
   local ok, json = pcall(function() return encode(HadesLive.Snapshot(reason)) end)
-  if not ok then return end
+  if not ok then
+    HadesLive.WriteStatus = "couldn't build state: " .. tostring(json)
+    return
+  end
 
   local wrote = nil
   if io and io.open then
