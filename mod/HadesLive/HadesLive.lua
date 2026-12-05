@@ -35,6 +35,10 @@ HadesLive.Config = {
 }
 
 -- ---------- tiny JSON encoder ----------
+-- ModUtil 2.10.1 replaces table.concat with a version that breaks after its
+-- first call ("bad argument #1 to 'rawset'"); it keeps the original as
+-- table.rawconcat, so use that when present.
+local concat = table.rawconcat or table.concat
 local function esc(s)
   s = tostring(s)
   s = s:gsub('\\', '\\\\'):gsub('"', '\\"'):gsub('\n', '\\n'):gsub('\r', '\\r'):gsub('\t', '\\t')
@@ -63,12 +67,12 @@ local function encode(v)
     local parts = {}
     if isArray(v) then
       for i = 1, #v do parts[#parts + 1] = encode(v[i]) end
-      return "[" .. table.concat(parts, ",") .. "]"
+      return "[" .. concat(parts, ",") .. "]"
     end
     for k, val in pairs(v) do
       parts[#parts + 1] = '"' .. esc(k) .. '":' .. encode(val)
     end
-    return "{" .. table.concat(parts, ",") .. "}"
+    return "{" .. concat(parts, ",") .. "}"
   end
   return "null"
 end
