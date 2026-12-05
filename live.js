@@ -407,7 +407,10 @@ const Live = (() => {
     let t = enabled ? "● " + statusText : "❚❚ paused";
     if (enabled && lastUpdateAt) t += " · " + ago(Date.now() - lastUpdateAt) + (lastReason ? " · " + lastReason : "");
     pill.textContent = t;
-    pill.classList.toggle("ok", enabled && statusOk);
+    // The mod checks in at least every 5 s; much longer means it has stopped.
+    const stale = enabled && statusOk && lastUpdateAt && Date.now() - lastUpdateAt > 10000;
+    pill.classList.toggle("ok", enabled && statusOk && !stale);
+    pill.classList.toggle("stale", !!stale);
   }
   function setStatus(text, ok) {
     statusText = text; statusOk = ok;

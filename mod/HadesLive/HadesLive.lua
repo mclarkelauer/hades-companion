@@ -244,14 +244,33 @@ local function writeFile(json)
 end
 
 local warned = false
-local function publish(reason)
+-- What the run looks like, without the bookkeeping fields that change on
+-- every write; used by the heartbeat to tell whether anything changed.
+local lastContent = nil
+local function contentOf(snap)
+  local reason, t, sq = snap.reason, snap.time, snap.seq
+  snap.reason, snap.time, snap.seq = nil, nil, nil
+  local c = encode(snap)
+  snap.reason, snap.time, snap.seq = reason, t, sq
+  return c
+end
+
+local ticksSinceWrite = 0
+local function publish(reason, onlyIfChanged)
   if not HadesLive.Config.Enabled then return end
-  seq = seq + 1
-  local ok, json = pcall(function() return encode(HadesLive.Snapshot(reason)) end)
+  local snap
+  local ok, err = pcall(function() snap = HadesLive.Snapshot(reason) end)
   if not ok then
-    HadesLive.WriteStatus = "couldn't build state: " .. tostring(json)
+    HadesLive.WriteStatus = "couldn't build state: " .. tostring(err)
     return
   end
+  local content = contentOf(snap)
+  if onlyIfChanged and content == lastContent then return end
+  lastContent = content
+  ticksSinceWrite = 0
+  seq = seq + 1
+  snap.seq = seq
+  local json = encode(snap)
   local wrote = nil
   if type(io) == "table" and type(io.open) == "function" then
     wrote = writeFile(json)
@@ -268,9 +287,47 @@ local function publish(reason)
 end
 
 -- Public entry point; never raises.
-function HadesLive.Publish(reason)
-  local ok, err = pcall(publish, reason)
+function HadesLive.Publish(reason, onlyIfChanged)
+  local ok, err = pcall(publish, reason, onlyIfChanged)
   if not ok then HadesLive.WriteStatus = "publish failed: " .. tostring(err) end
+end
+
+-- ---------- heartbeat ----------
+-- Once a second: write if anything changed (health, money, rewards from
+-- events no hook covers), and at least every AliveEvery seconds anyway so
+-- the app can tell the mod is still running. Uses the game's own thread()
+-- and wait(); if they don't exist, the event hooks still work on their own.
+HadesLive.Config.TickSeconds = 1
+HadesLive.Config.AliveEvery = 5
+local loopGen = 0
+HadesLive.HeartbeatStatus = "not started"
+
+function HadesLive.Tick()
+  ticksSinceWrite = ticksSinceWrite + 1
+  if ticksSinceWrite >= HadesLive.Config.AliveEvery then
+    HadesLive.Publish("Alive")
+  else
+    HadesLive.Publish("Tick", true)
+  end
+end
+
+function HadesLive.StartHeartbeat()
+  if type(thread) ~= "function" or type(wait) ~= "function" then
+    HadesLive.HeartbeatStatus = "unavailable (no thread/wait)"
+    return
+  end
+  -- Each start replaces the previous loop: the old one sees a newer
+  -- generation and stops, so there is only ever one heartbeat running.
+  loopGen = loopGen + 1
+  local myGen = loopGen
+  local ok, err = pcall(thread, function()
+    while myGen == loopGen do
+      wait(HadesLive.Config.TickSeconds)
+      if myGen ~= loopGen then break end
+      pcall(HadesLive.Tick)
+    end
+  end)
+  HadesLive.HeartbeatStatus = ok and "running" or ("failed: " .. tostring(err))
 end
 
 -- ---------- current offer (boon choice menu) ----------
@@ -314,7 +371,7 @@ function HadesLive.Announce()
   announced = true
   local h = ModUtil.Hades
   if type(h) ~= "table" then return end
-  local lines = { HadesLive.Label, HadesLive.WriteStatus .. " | " .. ioProbe() }
+  local lines = { HadesLive.Label, HadesLive.WriteStatus .. " | " .. ioProbe() .. " | heartbeat " .. HadesLive.HeartbeatStatus }
   for _, line in ipairs(lines) do
     local shown = h.PrintStack ~= nil and pcall(h.PrintStack, line, 12)
     if not shown and h.PrintDisplay ~= nil then pcall(h.PrintDisplay, line, 12) end
@@ -359,7 +416,8 @@ hook("StartRoom", function()
   HadesLive.Offer = nil
   HadesLive.Publish("StartRoom")
 end, function()
-  HadesLive.Announce()   -- after setup, so the on-screen print has a HUD
+  HadesLive.StartHeartbeat()   -- (re)start each room; replaces any older loop
+  HadesLive.Announce()         -- after setup, so the on-screen print has a HUD
 end)
 
 -- Gaining a boon / hammer / Pom / keepsake (picking from a menu also clears it)

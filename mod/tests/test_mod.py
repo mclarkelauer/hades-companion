@@ -71,7 +71,7 @@ check("Pom level from duplicates", [t["level"] for t in s["traits"] if t["name"]
 check("cyclic game table ignored", "god" not in json.dumps(s))
 check("inRun true in Tartarus", s["inRun"] is True)
 check("weapon captured", s["weapon"] == "SpearWeapon")
-check("notice shown with write path", list(L.eval("printed").values())[1:2] == ["writing to %s | io works" % OUT], list(L.eval("printed").values()))
+check("notice shown with write path", str(list(L.eval("printed").values())[1]).startswith("writing to %s | io works" % OUT), list(L.eval("printed").values()))
 
 # 2. offer opens, is written, then cleared by close and by AddTrait
 L.execute(r'''
@@ -104,7 +104,7 @@ check("error surfaced in status", "failed" in str(L.eval("HadesLive.WriteStatus"
 # 5. no io, no os
 L = game(); L.execute("io = nil; os = nil"); run_mod(L)
 L.execute('CurrentRun = { CurrentRoom = { Name = "A" }, Hero = { Traits = {} } }; StartRoom(CurrentRun, CurrentRun.CurrentRoom)')
-check("no io -> status says so", list(L.eval("printed").values())[1:2] == ["file writing unavailable (no Lua io) | no Lua io"])
+check("no io -> status says so", str(list(L.eval("printed").values())[1]).startswith("file writing unavailable (no Lua io) | no Lua io"))
 
 # 6. no ModUtil and no print: mod quietly does nothing
 L = game(load_modutil=False, with_print=False)
@@ -144,6 +144,41 @@ L.execute('MetaUpgradeData = nil; StartRoom(CurrentRun, CurrentRun.CurrentRoom)'
 check("pact: missing game data is harmless", "pact" not in read_state() and read_state()["inRun"] is True)
 L.execute('MetaUpgradeData = { EnemyDamageShrineUpgrade = { Cost = 1 } }; CurrentRun = nil; StartRoom(nil, nil)')
 check("pact: sent in House / before a run", (read_state().get("pact") or {}).get("heat") == 3)
+
+# 9. Heartbeat: game thread()/wait() simulated with coroutines; one step = one second
+L = game()
+L.execute(r"""
+  threads = {}
+  function thread(f, ...) local co = coroutine.create(f); threads[#threads+1] = co; coroutine.resume(co, ...) end
+  function wait(t) coroutine.yield() end
+  function step(n) for _ = 1, n or 1 do
+    for i = #threads, 1, -1 do
+      local co = threads[i]
+      if coroutine.status(co) == "dead" then table.remove(threads, i) else coroutine.resume(co) end
+    end end end
+  function alive() local n = 0 for _, co in ipairs(threads) do if coroutine.status(co) ~= "dead" then n = n + 1 end end return n end
+""")
+run_mod(L)
+L.execute('CurrentRun = { Money = 10, CurrentRoom = { Name = "A_Combat01" }, Hero = { Health = 80, MaxHealth = 100, Traits = {} } }; StartRoom(CurrentRun, CurrentRun.CurrentRoom)')
+seq0 = read_state()["seq"]
+check("heartbeat running after room start", L.eval("HadesLive.HeartbeatStatus") == "running")
+L.execute("step(1)")
+check("no change -> no write", read_state()["seq"] == seq0)
+L.execute("CurrentRun.Hero.Health = 55; step(1)")
+st = read_state()
+check("health change written within a tick", st["health"] == 55 and st["reason"] == "Tick" and st["seq"] == seq0 + 1, st)
+L.execute("step(5)")
+st = read_state()
+check("alive write at least every 5s", st["reason"] == "Alive" and st["seq"] == seq0 + 2, st)
+L.execute("CurrentRun.Money = 99; step(1)")
+check("money change written", read_state()["money"] == 99)
+L.execute('StartRoom(CurrentRun, CurrentRun.CurrentRoom); StartRoom(CurrentRun, CurrentRun.CurrentRoom); step(2)')
+check("only one heartbeat loop after several rooms", L.eval("alive()") == 1, L.eval("alive()"))
+L.execute('io = { open = function() error("disk gone") end }; step(6)')
+check("write errors don't kill the heartbeat", L.eval("alive()") == 1)
+L2 = game(); L2.execute("thread = nil; wait = nil"); run_mod(L2)
+L2.execute('CurrentRun = { CurrentRoom = { Name = "A" }, Hero = { Traits = {} } }; StartRoom(CurrentRun, CurrentRun.CurrentRoom)')
+check("no thread/wait -> hooks still work", "unavailable" in L2.eval("HadesLive.HeartbeatStatus") and read_state()["reason"] == "StartRoom")
 
 w = max(len(n) for n,_,_ in results)
 for n, ok, d in results: print(("PASS " if ok else "FAIL ") + n.ljust(w), "" if ok else d)

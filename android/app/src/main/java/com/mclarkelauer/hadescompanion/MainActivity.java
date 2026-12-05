@@ -43,8 +43,6 @@ public class MainActivity extends Activity {
     // own timers (which Android can slow down for a window that isn't focused).
     private static final long WATCH_MS = 500;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private String watchedPath = "";
-    private long watchedStamp = -1;
     private boolean pageReady = false;
     private final Runnable watcher = new Runnable() {
         @Override public void run() {
@@ -69,7 +67,7 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new android.webkit.WebViewClient() {
             @Override public void onPageFinished(WebView view, String url) {
                 pageReady = true;
-                watchedStamp = -1;          // push the current state once
+                lastPushed = null;          // push the current state once
             }
         });
         setContentView(web);
@@ -116,17 +114,20 @@ public class MainActivity extends Activity {
         }
     }
 
+    // Compares the file's contents, not its timestamp and size: shared storage
+    // often keeps modified times to the second, and many updates don't change
+    // the size (health 88 -> 87), so two writes in one second looked identical.
+    // The file is small; reading it twice a second costs nothing.
+    private String lastPushed = null;
+
     private void checkForChange() {
         if (!pageReady) return;
         File f = resolveStateFile();
         if (!f.exists()) return;
-        long stamp = f.lastModified() * 31 + f.length();
-        String path = f.getAbsolutePath();
-        if (stamp == watchedStamp && path.equals(watchedPath)) return;
         String raw;
         try { raw = readFile(f); } catch (IOException | SecurityException e) { return; }
-        watchedStamp = stamp;
-        watchedPath = path;
+        if (raw.isEmpty() || raw.equals(lastPushed)) return;   // empty = caught mid-write
+        lastPushed = raw;
         String js = "typeof Live !== 'undefined' && Live.push(" + JSONObject.quote(raw) + ")";
         web.evaluateJavascript(js, null);
     }

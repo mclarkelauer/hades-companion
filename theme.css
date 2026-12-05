@@ -185,3 +185,4 @@ body {
 }
 .brand-sub { font-family: var(--sans); font-size: 12px; letter-spacing: 0; color: var(--ink-faint); }
 .pom-row em { display: inline; margin-left: 4px; }
+.live-pill.stale { color: #f0b04a; border-color: #7a5520; }
