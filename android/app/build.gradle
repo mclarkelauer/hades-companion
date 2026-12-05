@@ -53,7 +53,7 @@ android {
 // Copy the web app (repo root) into the APK's assets/www.
 tasks.register("copyWebAssets", Copy) {
     from(rootProject.file("..")) {
-        include "index.html", "style.css", "app.js", "data.js", "names.js", "live.js", "traits.js", "companion.js",
+        include "index.html", "style.css", "app.js", "data.js", "names.js", "live.js", "traits.js", "companion.js", "theme.css", "fonts/**",
                 "manifest.webmanifest", "*.png", "*.svg", "icons/**"
     }
     into "$buildDir/webassets/www"

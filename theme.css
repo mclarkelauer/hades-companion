@@ -1,0 +1,187 @@
+/* =========================================================================
+   Hades Companion theme — loaded after style.css.
+   Underworld black, blood red, Hades gold and parchment; Cinzel titles over
+   Alegreya Sans text. The one loud element: offer cards framed like the
+   game's boon-choice panels. Everything else stays quiet.
+   Fonts: Cinzel and Alegreya Sans, SIL Open Font License (fonts/*.txt).
+   ========================================================================= */
+
+@font-face { font-family: "Cinzel"; src: url("fonts/cinzel-latin-600-normal.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Cinzel"; src: url("fonts/cinzel-latin-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Alegreya Sans"; src: url("fonts/alegreya-sans-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Alegreya Sans"; src: url("fonts/alegreya-sans-latin-400-italic.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: "Alegreya Sans"; src: url("fonts/alegreya-sans-latin-500-normal.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Alegreya Sans"; src: url("fonts/alegreya-sans-latin-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+
+:root {
+  /* palette */
+  --abyss: #140909;          /* underworld black, red-tinted */
+  --abyss-2: #1e0e0d;
+  --blood: #9e2424;          /* health, danger */
+  --blood-hi: #d0412f;
+  --hades-gold: #d9a54a;     /* trim, titles */
+  --hades-gold-hi: #f1cf86;
+  --bronze: #6e4f22;         /* frames */
+  --parchment: #ebddc4;      /* text */
+
+  /* map onto the Oracle's variables */
+  --bg-0: #0d0606;
+  --bg-1: var(--abyss);
+  --bg-2: var(--abyss-2);
+  --panel: #1a0c0b;
+  --panel-2: #241210;
+  --line: #4a2f1c;
+  --line-soft: #2e1b14;
+  --gold: var(--hades-gold);
+  --gold-2: var(--hades-gold-hi);
+  --gold-dim: var(--bronze);
+  --gold-glow: rgba(217, 165, 74, 0.5);
+  --ink: var(--parchment);
+  --ink-dim: #bfa98a;
+  --ink-faint: #85725c;
+
+  --serif: "Cinzel", "Palatino Linotype", Palatino, Georgia, serif;
+  --sans: "Alegreya Sans", "Segoe UI", system-ui, sans-serif;
+
+  /* chamfered corners, like the game's panels */
+  --cut: 10px;
+  --chamfer: polygon(var(--cut) 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% calc(100% - var(--cut)),
+                     calc(100% - var(--cut)) 100%, var(--cut) 100%, 0 calc(100% - var(--cut)), 0 var(--cut));
+}
+
+body {
+  font-size: 15px;
+  background:
+    radial-gradient(900px 420px at 50% -8%, rgba(158, 36, 36, 0.32), transparent 65%),
+    radial-gradient(700px 360px at 50% 115%, rgba(217, 120, 40, 0.10), transparent 60%),
+    linear-gradient(180deg, var(--abyss), #0b0505 55%);
+  background-attachment: fixed;
+}
+
+/* ---------- headings: inscribed, not shouted ---------- */
+.offer-h, .sec-label {
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--hades-gold);
+}
+.offer-h, .sel-head {
+  display: flex; align-items: baseline; gap: 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(90deg, rgba(217, 165, 74, .45), transparent 70%) bottom / 100% 1px no-repeat;
+  border-bottom-color: transparent;
+}
+.helper-count, .pact-heat { font-family: var(--sans); font-weight: 500; font-size: 13px; letter-spacing: 0; }
+.helper-section details > summary::before { color: var(--bronze); }
+
+/* ---------- status strip: the game's HUD ---------- */
+.status-strip {
+  background: linear-gradient(180deg, rgba(20, 9, 9, .97), rgba(20, 9, 9, .9));
+  border-bottom: 1px solid var(--bronze);
+  font-size: 13px;
+}
+.ss-hp { height: 20px; border-radius: 3px; border: 1px solid #5c1f1a; background: #2a0f0e; }
+.ss-hp-fill { background: linear-gradient(180deg, var(--blood-hi), var(--blood)); }
+.ss-hp.low .ss-hp-fill { background: linear-gradient(180deg, #ff4a36, #8a1414); }
+.ss-hp span { font-weight: 700; line-height: 18px; text-shadow: 0 1px 2px #000; }
+.ss-dd { color: var(--blood-hi); font-size: 15px; }
+.ss-money { color: var(--hades-gold-hi); font-weight: 700; }
+.ss-where { font-family: var(--serif); font-weight: 600; color: var(--hades-gold); font-size: 12px; }
+
+/* ---------- the signature: boon-choice cards ---------- */
+.offer-card {
+  --c: var(--hades-gold);
+  position: relative;
+  border: 0;
+  border-radius: 0;
+  clip-path: var(--chamfer);
+  padding: 12px 14px 12px;
+  background:
+    radial-gradient(120% 70% at 0% 0%, color-mix(in srgb, var(--c) 22%, transparent), transparent 60%),
+    linear-gradient(180deg, #221110, #150a09);
+  /* double frame: god colour inside, bronze outside */
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--c) 70%, transparent),
+    inset 0 0 0 3px #150a09,
+    inset 0 0 0 4px var(--bronze),
+    inset 0 0 24px color-mix(in srgb, var(--c) 18%, transparent);
+}
+.offer-card::before {               /* gold tick at the top edge */
+  content: ""; position: absolute; left: 50%; top: 0; width: 36px; height: 3px;
+  transform: translateX(-50%); background: var(--hades-gold);
+}
+.offer-head img {
+  width: 48px; height: 48px;
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--c) 55%, transparent));
+}
+.offer-title b {
+  font-family: var(--serif); font-weight: 700; font-size: 17px; letter-spacing: 0.01em;
+  color: var(--hades-gold-hi);
+}
+.offer-rarity { font-family: var(--sans); font-weight: 700; font-size: 12px; letter-spacing: 0.06em; }
+.offer-desc { font-size: 14px; line-height: 1.4; color: var(--parchment); opacity: 1; }
+.offer-note { font-size: 12px; }
+.offer-card.tappable:active { filter: brightness(1.18); }
+
+/* tree rows inside cards: quiet */
+.tree-row { font-size: 13px; }
+.tree-row b { font-weight: 700; }
+.tree-row small { font-size: 12px; }
+.tree-complete b { color: var(--hades-gold-hi); }
+.tree-legendary b { color: #ffad42; }
+.tree-legendary em { color: #ffad42; }
+
+/* ---------- your boons ---------- */
+.chip {
+  border-radius: 3px;
+  background: linear-gradient(180deg, #211010, #170b0a);
+  border-color: var(--line);
+}
+.chip-name { font-family: var(--serif); font-weight: 600; font-size: 14px; color: var(--parchment); }
+
+/* ---------- damage panel ---------- */
+.dp-stat { border-radius: 3px; background: linear-gradient(180deg, #1f0f0e, #160a09); border-color: var(--line); }
+.dp-stat-val { font-family: var(--serif); }
+
+/* ---------- chips in helper panels ---------- */
+.hc-god-chip { border-radius: 3px; font-weight: 500; font-size: 13px; }
+.hammer-chip, .pact-chip { border-radius: 3px; font-size: 13px; }
+.pact-chip { border-color: #6a2a1c; background: rgba(158, 36, 36, .12); }
+.pact-pips, .pact-heat { color: #e5683f; }
+.pom-row.pom-best {
+  border-radius: 0; clip-path: var(--chamfer); --cut: 6px;
+  border: 0; box-shadow: inset 0 0 0 1px var(--bronze);
+  background: rgba(217, 165, 74, .08);
+}
+
+/* ---------- popups: same frame as the cards, larger ---------- */
+.boon-pop {
+  border: 0; border-radius: 0;
+  --cut: 14px; clip-path: var(--chamfer);
+  background: linear-gradient(180deg, #24120f, #150a09);
+  box-shadow: inset 0 0 0 1px var(--hades-gold), inset 0 0 0 4px #150a09, inset 0 0 0 5px var(--bronze);
+}
+.boon-pop h2, #popName, #infoName { font-family: var(--serif); font-weight: 700; color: var(--hades-gold-hi); }
+.pop-desc { font-size: 15px; line-height: 1.45; }
+
+/* ---------- live pill ---------- */
+.live-pill { font-family: var(--sans); font-size: 12px; border-radius: 3px; border-color: var(--line); background: #1a0c0b; }
+.live-pill.ok { color: #9fd48a; border-color: #3f5a2c; }
+
+/* keyboard focus stays visible on the dark theme */
+:focus-visible { outline: 2px solid var(--hades-gold-hi); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ss-hp.low .ss-hp-fill { animation: none; }
+}
+
+/* small sub-headings inside panels and popups: inscribed, sentence case */
+.info-req-h {
+  font-family: var(--serif); font-weight: 600; font-size: 12.5px;
+  text-transform: none; letter-spacing: 0.01em; color: var(--ink-dim);
+}
+.brand-sub { font-family: var(--sans); font-size: 12px; letter-spacing: 0; color: var(--ink-faint); }
+.pom-row em { display: inline; margin-left: 4px; }

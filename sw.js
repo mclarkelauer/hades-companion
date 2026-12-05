@@ -4,7 +4,7 @@
  * works offline after the first visit. Bump VERSION to re-cache. */
 "use strict";
 
-const VERSION = "hc2";
+const VERSION = "hc3";
 const CACHE = "hades-companion-" + VERSION;
 
 // App shell + PWA icons.
@@ -18,6 +18,13 @@ const SHELL = [
   "live.js",
   "traits.js",
   "companion.js",
+  "theme.css",
+  "fonts/cinzel-latin-600-normal.woff2",
+  "fonts/cinzel-latin-700-normal.woff2",
+  "fonts/alegreya-sans-latin-400-normal.woff2",
+  "fonts/alegreya-sans-latin-400-italic.woff2",
+  "fonts/alegreya-sans-latin-500-normal.woff2",
+  "fonts/alegreya-sans-latin-700-normal.woff2",
   "manifest.webmanifest",
   "icon-192.png",
   "icon-512.png",

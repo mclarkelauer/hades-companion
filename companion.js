@@ -175,7 +175,7 @@ const Companion = (() => {
       }
     };
     section("Your Duos", mineDuos, d => d.effect);
-    section("Duos available now", ready, () => "Requirements met: look for it from either god");
+    section("Duos available now", ready, () => "Ready: either god can offer it");
     section("Duos in reach", inReach, d => "needs: " + d.req.filter(g => !groupMet(g, sel))
       .map(g => g.map(id => BOON_BY_ID[id] ? BOON_BY_ID[id].name : id).join(" / ")).join("  +  "));
     if (olympians.length < GOD_POOL) {

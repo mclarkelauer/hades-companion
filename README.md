@@ -82,6 +82,13 @@ it isn't, the mod prints the state to the log instead (StyxScribe can bridge tha
 same signature and Obtainium can update in place. It's a personal sideload app;
 don't reuse the key for anything else.
 
+## Look
+`theme.css` restyles the Oracle in the spirit of Hades' UI (underworld black,
+blood red, gold trim, chamfered boon-choice frames). It uses no game art.
+Fonts: [Cinzel](https://github.com/NDISCOVER/Cinzel) and
+[Alegreya Sans](https://github.com/huertatipografica/Alegreya-Sans), both SIL
+Open Font License (see `fonts/`).
+
 ## Credit
 Boon data, icons and the Oracle UI: mikhasd/hades-boon-oracle (no license file
 upstream — ask the author before redistributing). Internal-name data:

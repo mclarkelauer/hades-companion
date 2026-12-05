@@ -33,8 +33,9 @@ const SLOT_LABEL = {
    boons (base < 10). Legendary / duo values are fixed. */
 const RARITIES = ["common", "rare", "epic", "heroic"];
 const RARITY_SHORT = { common: "C", rare: "R", epic: "E", heroic: "H" };
-const RARITY_COLOR = {
-  common: "#a89f94", rare: "#4d9be6", epic: "#b06be0", heroic: "#e5a50b",
+const RARITY_COLOR = {   // the game's rarity colours
+  common: "#e9e1d0", rare: "#4fa3ff", epic: "#b86cf2", heroic: "#ec4a3c",
+  legendary: "#ff9a2e", duo: "#b5e35a",
 };
 const DEF_CURVE = [1, 1.25, 1.5, 2];            // default rarity curve
 const LEVEL_MULT = [1, 1.28, 1.48, 1.62, 1.72, 1.79]; // level 1..6
