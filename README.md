@@ -57,6 +57,17 @@ Default locations checked: `Download/HadesLive/state.json`,
 ### 4. Cocoon
 Hades tile → **Y → Edit → Companion App → Hades Companion**.
 
+## 64-bit Hades (no file access)
+The 64-bit game blocks Lua file access, so the mod prints each state to the
+game's console instead. Run the game through `launch-hades.bat` (from the
+release) to save that output where the app can read it:
+1. Put `launch-hades.bat` in the Hades folder (next to `x64` and `Content`).
+2. In GameNative, launch that .bat instead of `x64\Hades.exe`.
+3. It writes `D:\HadesLive\console.log`; the app reads the newest
+   `HadesLive: State:` line from it (`Download/HadesLive/console.log`).
+
+If the log only fills in bursts, the game is buffering its console output.
+
 ## Unmatched names
 Boons and Duos are matched by internal name (from
 [orlp/hades-boons](https://github.com/orlp/hades-boons)). Daedalus hammers and a

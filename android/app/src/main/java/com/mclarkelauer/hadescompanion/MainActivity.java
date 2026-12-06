@@ -29,10 +29,14 @@ public class MainActivity extends Activity {
     private static final String KEY_PATH = "statePath";
 
     // Where the mod's state file is looked for when no path has been set.
+    // state.json: written by the mod (32-bit game).
+    // console.log: the game's console output, saved by launch-hades.bat (64-bit game).
     private static final String[] DEFAULT_PATHS = {
         "Download/HadesLive/state.json",
         "HadesLive/state.json",
         "Download/state.json",
+        "Download/HadesLive/console.log",
+        "Download/console.log",
     };
 
     private WebView web;
@@ -105,13 +109,7 @@ public class MainActivity extends Activity {
     }
 
     private static String readFile(File f) throws IOException {
-        try (FileInputStream in = new FileInputStream(f)) {
-            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
-        }
+        return StateSource.read(f);
     }
 
     // Compares the file's contents, not its timestamp and size: shared storage

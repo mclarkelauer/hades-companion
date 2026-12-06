@@ -104,7 +104,14 @@ check("error surfaced in status", "failed" in str(L.eval("HadesLive.WriteStatus"
 # 5. no io, no os
 L = game(); L.execute("io = nil; os = nil; package.loaded.io = nil; package.loadlib = nil"); run_mod(L)
 L.execute('CurrentRun = { CurrentRoom = { Name = "A" }, Hero = { Traits = {} } }; StartRoom(CurrentRun, CurrentRun.CurrentRoom)')
-check("no io -> status says so", str(list(L.eval("printed").values())[1]).startswith("file writing unavailable (no Lua io) | no Lua io"))
+check("no io -> status says so", str(list(L.eval("printed").values())[1]).startswith("file writing unavailable (no Lua io): printing to the console"))
+state_lines = [v for v in L.eval("logs").values() if "HadesLive: State: " in str(v)]
+ok_lines = bool(state_lines)
+for v in state_lines:
+    js = str(v).split("HadesLive: State: ", 1)[1]
+    try: ok_lines = ok_lines and "\n" not in js and json.loads(js).get("seq") is not None
+    except Exception: ok_lines = False
+check("no io -> each state printed as one line of valid JSON", ok_lines, state_lines[:1])
 
 # 6. no ModUtil and no print: mod quietly does nothing
 L = game(load_modutil=False, with_print=False)

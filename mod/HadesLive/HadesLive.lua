@@ -322,7 +322,7 @@ local function publish(reason, onlyIfChanged)
   if IO then
     wrote = writeFile(json)
   else
-    HadesLive.WriteStatus = "file writing unavailable (no Lua io)"
+    HadesLive.WriteStatus = "file writing unavailable (no Lua io): printing to the console for launch-hades.bat"
   end
   if not wrote and not warned then
     warned = true
