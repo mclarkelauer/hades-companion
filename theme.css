@@ -234,3 +234,5 @@ body {
 .pop-rarity-tag:empty { display: none; }
 .v-breaks { color: #ff8a6a; }
 .offer-swap { margin: 0; font-size: 13px; color: var(--ink-dim); }
+/* Data from an earlier session: still shown, clearly not live. */
+.old-data #offerSection, .old-data .status-strip { opacity: .5; filter: saturate(.4); }

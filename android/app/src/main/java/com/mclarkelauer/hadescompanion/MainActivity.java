@@ -126,7 +126,9 @@ public class MainActivity extends Activity {
         try { raw = readFile(f); } catch (IOException | SecurityException e) { return; }
         if (raw.isEmpty() || raw.equals(lastPushed)) return;   // empty = caught mid-write
         lastPushed = raw;
-        String js = "typeof Live !== 'undefined' && Live.push(" + JSONObject.quote(raw) + ")";
+        // The file's last-modified time is the update's timestamp: the game's
+        // Lua can't read the clock, but Android records when it was written.
+        String js = "typeof Live !== 'undefined' && Live.push(" + JSONObject.quote(raw) + ", " + f.lastModified() + ")";
         web.evaluateJavascript(js, null);
     }
 
@@ -164,6 +166,13 @@ public class MainActivity extends Activity {
             } catch (IOException | SecurityException e) {
                 return "{\"error\":\"can't read " + f.getPath().replace("\"", "'") + " (allow All files access)\"}";
             }
+        }
+
+        /** When the state file was last written (ms since epoch), 0 if missing. */
+        @JavascriptInterface
+        public long getStateModified() {
+            File f = resolveStateFile();
+            return f.exists() ? f.lastModified() : 0;
         }
 
         @JavascriptInterface

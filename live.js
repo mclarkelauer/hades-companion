@@ -52,7 +52,10 @@ const Live = (() => {
   let lastUpdateAt = 0;            // when the content last changed (ms)
   let lastSession = null, lastSeq = -1;
   let lastReason = "";
-  function ingest(raw) {
+  // writtenAt: when the state was written (ms since epoch). The Android app
+  // passes the file's last-modified time; otherwise the mod's own clock if
+  // the game had one; receive time only as a last resort (demo, ?state=).
+  function ingest(raw, writtenAt) {
     if (!enabled) return;
     if (!raw) {
       // Nothing to read. Only say "waiting" if nothing has ever arrived; an
@@ -73,7 +76,9 @@ const Live = (() => {
     if (s.session) { lastSession = s.session; lastSeq = typeof s.seq === "number" ? s.seq : -1; }
     lastRaw = raw;
     lastState = s;
-    lastUpdateAt = Date.now();
+    lastUpdateAt = writtenAt > 0 ? writtenAt
+      : typeof s.time === "number" ? s.time * 1000
+      : Date.now();
     lastReason = s.reason || "";
     apply(s);
   }
@@ -82,11 +87,13 @@ const Live = (() => {
     if (!enabled) return;
     let raw = "";
     try { raw = await readRaw(); } catch { raw = ""; }
-    ingest(raw);
+    let writtenAt = 0;
+    try { if (bridge && bridge.getStateModified) writtenAt = Number(bridge.getStateModified()) || 0; } catch {}
+    ingest(raw, writtenAt);
   }
 
   // Called by the Android app whenever the state file changes on disk.
-  function push(raw) { try { ingest(raw); } catch (e) { console.error(e); } }
+  function push(raw, writtenAt) { try { ingest(raw, Number(writtenAt) || 0); } catch (e) { console.error(e); } }
 
   /* ------------------------------ version -------------------------------- */
   // "v0.1.5" from the Android app; plus "Hades Live modded v0.1.5" once the
@@ -507,16 +514,34 @@ const Live = (() => {
     const s = Math.round(ms / 1000);
     return s < 60 ? s + "s" : s < 3600 ? Math.round(s / 60) + "m" : Math.round(s / 3600) + "h";
   }
+  // When the data was written, for old data: "9:41 PM", "Yesterday 9:41 PM", "Dec 3, 9:41 PM".
+  function whenText(ms) {
+    const d = new Date(ms), now = new Date();
+    const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const days = Math.round((day(now) - day(d)) / 86400000);
+    if (days === 0) return time;
+    if (days === 1) return "Yesterday " + time;
+    return d.toLocaleDateString([], { month: "short", day: "numeric" }) + ", " + time;
+  }
+
+  // The mod checks in at least every 5 s while the game runs.
+  const STALE_MS = 10000, OLD_MS = 120000;
   function renderStatus() {
     const pill = $("#livePill");
     if (!pill) return;
-    let t = enabled ? "● " + statusText : "❚❚ paused";
-    if (enabled && lastUpdateAt) t += " · " + ago(Date.now() - lastUpdateAt) + (lastReason ? " · " + lastReason : "");
+    const age = lastUpdateAt ? Date.now() - lastUpdateAt : 0;
+    const stale = enabled && statusOk && lastUpdateAt && age > STALE_MS;
+    const old = stale && age > OLD_MS;
+    let t;
+    if (!enabled) t = "❚❚ paused";
+    else if (old) t = "● Old data · last update " + whenText(lastUpdateAt);
+    else if (stale) t = "● No update for " + ago(age);
+    else t = "● " + statusText + (lastUpdateAt ? " · " + ago(age) : "") + (lastReason ? " · " + lastReason : "");
     pill.textContent = t;
-    // The mod checks in at least every 5 s; much longer means it has stopped.
-    const stale = enabled && statusOk && lastUpdateAt && Date.now() - lastUpdateAt > 10000;
     pill.classList.toggle("ok", enabled && statusOk && !stale);
     pill.classList.toggle("stale", !!stale);
+    document.body.classList.toggle("old-data", !!old);
   }
   function setStatus(text, ok) {
     statusText = text; statusOk = ok;
